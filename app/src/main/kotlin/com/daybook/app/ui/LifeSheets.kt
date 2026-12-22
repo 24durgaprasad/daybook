@@ -72,6 +72,33 @@ fun ExpenseForm(m: MainViewModel) {
 }
 
 @Composable
+fun EventForm(m: MainViewModel, start: Long) {
+    val context = LocalContext.current
+    var title by remember { mutableStateOf("") }
+    var due by remember { mutableStateOf(start) }
+    Title("New event")
+    Field(title, "What is happening?") { title = it }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = {
+            pickDate(context, due) { due = it }
+        }) { T(at("EEE, d MMM yyyy", due)) }
+        OutlinedButton(onClick = {
+            val c = Calendar.getInstance().apply { timeInMillis = due * 1000 }
+            TimePickerDialog(context, { _, hour, minute ->
+                c.set(Calendar.HOUR_OF_DAY, hour)
+                c.set(Calendar.MINUTE, minute)
+                due = c.timeInMillis / 1000
+            }, c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE), false).show()
+        }) { T(time(due)) }
+    }
+    Actions("Save", title.isNotBlank(), {
+        m.core.addEvent(title, due, clock())
+        m.sheet = null
+        m.changed()
+    }, null)
+}
+
+@Composable
 fun SubscriptionForm(m: MainViewModel, s: Subscription?) {
     val context = LocalContext.current
     val p = LocalPalette.current

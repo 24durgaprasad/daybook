@@ -14,18 +14,22 @@ object PhoneCalendar {
     fun granted(c: Context) = c.checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
 
     fun upcoming(c: Context, days: Int = 14): List<PhoneEvent> {
+        val now = System.currentTimeMillis() / 1000
+        return between(c, now, now + days * 86_400L)
+    }
+
+    fun between(c: Context, from: Long, to: Long): List<PhoneEvent> {
         if (!granted(c)) return emptyList()
-        val now = System.currentTimeMillis()
         val uri = Instances.CONTENT_URI.buildUpon().also {
-            ContentUris.appendId(it, now)
-            ContentUris.appendId(it, now + days * 86_400_000L)
+            ContentUris.appendId(it, from * 1000)
+            ContentUris.appendId(it, to * 1000 - 1)
         }.build()
         // Each account brings its own copy of holidays and shared events, so list every event once.
         val seen = mutableSetOf<Pair<String, Long>>()
         val out = mutableListOf<PhoneEvent>()
         val columns = arrayOf(Instances.TITLE, Instances.BEGIN, Instances.ALL_DAY)
         c.contentResolver.query(uri, columns, null, null, "${Instances.BEGIN} ASC")?.use {
-            while (it.moveToNext() && out.size < 30) {
+            while (it.moveToNext() && out.size < 300) {
                 val title = (it.getString(0) ?: "Event").trim()
                 val allDay = it.getInt(2) == 1
                 var at = it.getLong(1) / 1000

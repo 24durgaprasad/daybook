@@ -81,6 +81,7 @@ fun Sheets(m: MainViewModel) {
                 Sheet.Capture -> Capture(m)
                 Sheet.Settings -> SettingsSheet(m)
                 Sheet.Expense -> ExpenseForm(m)
+                is Sheet.NewEvent -> EventForm(m, sheet.at)
                 Sheet.CardEdit -> CardForm(m)
                 is Sheet.Recurring -> SubscriptionForm(m, sheet.item)
                 is Sheet.HabitEdit -> HabitForm(m, sheet.habit)

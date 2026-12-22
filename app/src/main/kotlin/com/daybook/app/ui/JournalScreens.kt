@@ -34,6 +34,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalContext
+import com.daybook.app.platform.PhoneCalendar
 import com.daybook.app.MainViewModel
 import com.daybook.app.Sheet
 import java.util.Calendar
@@ -221,22 +225,71 @@ fun JournalMoney(m: MainViewModel) {
     }
 }
 
+/** Midnight on the first of the month, this many months from now. */
+private fun monthStart(offset: Int): Calendar = Calendar.getInstance().apply {
+    set(Calendar.DAY_OF_MONTH, 1)
+    set(Calendar.HOUR_OF_DAY, 0)
+    set(Calendar.MINUTE, 0)
+    set(Calendar.SECOND, 0)
+    set(Calendar.MILLISECOND, 0)
+    add(Calendar.MONTH, offset)
+}
+
 @Composable
 fun JournalPlan(m: MainViewModel) {
     val p = LocalPalette.current
     val s = m.data
-    Header(at("yyyy", now), at("MMMM", now), Icons.Plus, "Add") { m.sheet = Sheet.Capture }
-    var picked by remember { mutableStateOf<Int?>(null) }
-    val cal = Calendar.getInstance()
-    val today = cal.get(Calendar.DAY_OF_MONTH)
-    val month = at("yyyyMM", now)
-    val items = (s.upcoming.map { Triple(it.due!!, it.title, it) } + m.phoneEvents.map { Triple(it.at, it.title, null) })
+    val context = LocalContext.current
+    var offset by rememberSaveable { mutableStateOf(0) }
+    var picked by rememberSaveable { mutableStateOf<Int?>(null) }
+    val first = monthStart(offset)
+    val from = first.timeInMillis / 1000
+    val to = monthStart(offset + 1).timeInMillis / 1000
+    val today = if (offset == 0) Calendar.getInstance().get(Calendar.DAY_OF_MONTH) else 0
+
+    fun show(months: Int) {
+        offset = months
+        picked = null
+    }
+
+    /** Nine in the morning on the chosen day; an hour from now if that day is today. */
+    fun newEventTime(): Long {
+        val day = picked ?: today.takeIf { it > 0 } ?: 1
+        if (day == today) return now + 3600
+        return monthStart(offset).apply {
+            set(Calendar.DAY_OF_MONTH, day)
+            set(Calendar.HOUR_OF_DAY, 9)
+        }.timeInMillis / 1000
+    }
+
+    Header(at("yyyy", from), at("MMMM", from), Icons.Plus, "Add event") { m.sheet = Sheet.NewEvent(newEventTime()) }
+    Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        OutlinedButton(onClick = { show(offset - 1) }) { T("‹", 18, 700) }
+        Spacer(Modifier.weight(1f))
+        TextButton(onClick = {
+            pickDate(context, from) { chosen ->
+                val c = Calendar.getInstance().apply { timeInMillis = chosen * 1000 }
+                val here = Calendar.getInstance()
+                offset = (c.get(Calendar.YEAR) - here.get(Calendar.YEAR)) * 12 + c.get(Calendar.MONTH) - here.get(Calendar.MONTH)
+                picked = c.get(Calendar.DAY_OF_MONTH)
+            }
+        }) { T("Jump to date", 13, 700) }
+        if (offset != 0) TextButton(onClick = { show(0) }) { T("Today", 13, 700) }
+        Spacer(Modifier.weight(1f))
+        OutlinedButton(onClick = { show(offset + 1) }) { T("›", 18, 700) }
+    }
+
+    val phone = remember(offset, m.phoneEvents) { PhoneCalendar.between(context, from, to) }
+    val mine = remember(offset, s) { m.core.eventsBetween(from, to) }
+    // An all-day event can overlap the edge of a month without starting in it.
+    val phoneHere = phone.filter { it.at in from until to }
+    val allDay = phoneHere.filter { it.allDay }.map { it.at to it.title }.toSet()
+    val items = (mine.map { Triple(it.due!!, it.title, it) } + phoneHere.map { Triple(it.at, it.title, null) })
         .sortedBy { it.first }
-    val allDay = m.phoneEvents.filter { it.allDay }.map { it.at to it.title }.toSet()
-    val marked = items.filter { at("yyyyMM", it.first) == month }.map { at("d", it.first).toInt() }.toSet()
-    val length = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
-    cal.set(Calendar.DAY_OF_MONTH, 1)
-    val blanks = (cal.get(Calendar.DAY_OF_WEEK) + 5) % 7
+    val marked = items.map { at("d", it.first).toInt() }.toSet()
+
+    val length = first.getActualMaximum(Calendar.DAY_OF_MONTH)
+    val blanks = (first.get(Calendar.DAY_OF_WEEK) + 5) % 7
     Row { "MTWTFSS".forEach { T("$it", 11, 700, p.sub, modifier = Modifier.weight(1f), align = TextAlign.Center) } }
     (List(blanks) { 0 } + (1..length).toList()).chunked(7).forEach { week ->
         Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
@@ -244,9 +297,9 @@ fun JournalPlan(m: MainViewModel) {
                 val d = week.getOrElse(i) { 0 }
                 Box(Modifier.weight(1f).height(40.dp).clickable(enabled = d > 0) { picked = if (picked == d) null else d }, Alignment.Center) {
                     if (d > 0) {
-                        val fill = if (d == today) p.accent else if (d == picked) p.line else Color.Transparent
+                        val fill = if (d == picked) p.accent else if (d == today) p.line else Color.Transparent
                         Box(Modifier.size(34.dp).clip(CircleShape).background(fill), Alignment.Center) {
-                            T("$d", 15, color = if (d == today) p.onAccent else p.text, family = p.heading)
+                            T("$d", 15, color = if (d == picked) p.onAccent else p.text, family = p.heading)
                         }
                         if (d in marked) Box(Modifier.align(Alignment.BottomCenter).size(5.dp).clip(CircleShape).background(p.second))
                     }
@@ -254,8 +307,15 @@ fun JournalPlan(m: MainViewModel) {
             }
         }
     }
-    Section(if (picked == null) "Ahead" else "On the ${picked}")
-    val shown = items.filter { picked == null || (at("yyyyMM", it.first) == month && at("d", it.first).toInt() == picked) }
+
+    OutlinedButton(onClick = { m.sheet = Sheet.NewEvent(newEventTime()) }, modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
+        T(picked?.let { "Add event on $it ${at("MMMM", from)}" } ?: "Add event", 13, 700)
+    }
+    Section(if (picked != null) "On the $picked" else if (offset == 0) "Ahead" else "This month")
+    val shown = items.filter {
+        val d = at("d", it.first).toInt()
+        if (picked != null) d == picked else offset != 0 || d >= today
+    }
     if (shown.isEmpty()) Empty("Nothing here yet.")
     shown.forEach { (due, title, entry) ->
         HorizontalDivider(color = p.line)
@@ -267,8 +327,8 @@ fun JournalPlan(m: MainViewModel) {
             Spacer(Modifier.width(14.dp))
             Column {
                 T(title, 16, 600, family = p.heading)
-                val at = if (entry == null && (due to title) in allDay) "All day" else time(due)
-                T(at + if (entry == null) " · phone calendar" else "", 12, color = p.sub)
+                val label = if (entry == null && (due to title) in allDay) "All day" else time(due)
+                T(label + if (entry == null) " · phone calendar" else "", 12, color = p.sub)
             }
         }
     }

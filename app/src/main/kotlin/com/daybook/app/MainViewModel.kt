@@ -37,6 +37,7 @@ sealed interface Sheet {
     data object Capture : Sheet
     data object Settings : Sheet
     data object Expense : Sheet
+    data class NewEvent(val at: Long) : Sheet
     data object CardEdit : Sheet
     data class Recurring(val item: Subscription?) : Sheet
     data class HabitEdit(val habit: Habit?) : Sheet

@@ -4,7 +4,7 @@ use chrono::{Datelike, Months, NaiveDate};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
-use crate::{parser, Clock, Daybook, Result};
+use crate::{entries, parser, Clock, Daybook, Entry, Result};
 
 pub(crate) const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS habit(id INTEGER PRIMARY KEY, name TEXT NOT NULL, remind_minute INTEGER);
@@ -246,6 +246,23 @@ impl Daybook {
         })
     }
 
+    /// Every event from `from` up to `to`, for showing one month of the calendar.
+    pub fn events_between(&self, from: i64, to: i64) -> Result<Vec<Entry>> {
+        entries(&self.db.lock().unwrap(), "WHERE kind='event' AND due>=?1 AND due<?2 ORDER BY due", [from, to])
+    }
+
+    /// An event picked by hand, on any date.
+    pub fn add_event(&self, title: String, due: i64, clock: Clock) -> Result<()> {
+        let title = title.trim();
+        if !title.is_empty() {
+            self.db.lock().unwrap().execute(
+                "INSERT INTO entry(note_id,kind,title,at,due,source) VALUES(0,'event',?1,?2,?3,'typed')",
+                params![title, clock.now, due],
+            )?;
+        }
+        Ok(())
+    }
+
     /// The plain form: amount, reason and date.
     pub fn add_expense(&self, paise: i64, reason: String, at: i64) -> Result<()> {
         let reason = reason.trim();
@@ -485,6 +502,15 @@ mod tests {
         // A backup from the first version has none of these.
         b.import_json(r#"{"version":1,"notes":[],"entries":[],"walks":[],"settings":[]}"#.into()).unwrap();
         assert!(b.is_empty().unwrap() && b.life(CLOCK).unwrap().habits.is_empty());
+    }
+
+    #[test]
+    fn events_can_be_added_months_ahead() {
+        let b = book();
+        b.add_event("Wedding".into(), later(120).now, CLOCK).unwrap();
+        assert!(b.events_between(CLOCK.now, later(30).now).unwrap().is_empty());
+        assert_eq!(b.events_between(later(110).now, later(130).now).unwrap()[0].title, "Wedding");
+        assert_eq!(b.snapshot(CLOCK).unwrap().upcoming.len(), 1);
     }
 
     #[test]

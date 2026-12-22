@@ -88,6 +88,10 @@ fn when(text: &str, now: NaiveDateTime) -> (Option<NaiveDateTime>, String) {
     let day = re!(r"(?i)\b(?:on\s+|next\s+)?(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b");
     let dm = re!(r"(?i)\b(?:on\s+)?(\d{1,2})(?:st|nd|rd|th)?\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b");
 
+    // "march 14" is read the same as "14 march".
+    let month_first = re!(r"(?i)\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)(?:uary|ruary|ch|il|e|y|ust|tember|ober|ember)?\s+(\d{1,2})(?:st|nd|rd|th)?\b");
+    rest = month_first.replace(&rest, "$2 $1").into_owned();
+
     if let Some(c) = rel.captures(&rest) {
         date = Some(match c[1].to_lowercase().as_str() {
             "tomorrow" => today + Duration::days(1),
@@ -323,6 +327,9 @@ mod tests {
         assert_eq!((i.title.as_str(), i.due.unwrap().to_string()), ("Call the bank", "2026-12-22 16:00:00".into()));
         let i = one("dentist friday 5pm");
         assert_eq!((i.title.as_str(), i.due.unwrap().to_string()), ("Dentist", "2026-12-25 17:00:00".into()));
+        for s in ["wedding 14 march", "wedding March 14", "wedding on 14th march"] {
+            assert_eq!(one(s).due.unwrap().to_string(), "2027-03-14 09:00:00", "{s}");
+        }
         let i = one("remind me tomorrow at 9am to pay rent");
         assert_eq!(i.due.unwrap().to_string(), "2026-12-23 09:00:00");
     }
