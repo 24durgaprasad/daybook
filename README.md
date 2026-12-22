@@ -1,9 +1,9 @@
 # Daybook
 
 One Android app for walking, work, money, schedule and goals. Type or speak; it files the note.
-Kotlin + Jetpack Compose for the app, Rust for the logic (connected with UniFFI). Data stays on the phone.
+Kotlin + Jetpack Compose for the app, Rust for the logic (connected with UniFFI). Data lives on the phone and is backed up to your account.
 
-Light theme is a journal; dark theme is an activity dashboard.
+Four looks to choose from.
 
 ## Build and install
 Needs JDK 21, the Android SDK and NDK 27.1, Rust, and:
@@ -19,16 +19,24 @@ Release builds are signed with your debug key unless `DAYBOOK_KEYSTORE`, `DAYBOO
 and `DAYBOOK_KEY_ALIAS` are set.
 
 ## First run
-Open Settings (gear in light theme's header, or on Summary in dark) and:
-1. Paste a Groq key (and optionally Gemini). Keys are encrypted with Android Keystore and never committed.
-2. Turn on step counting, payment notifications and the phone calendar as you like.
-3. Exempt the app from battery optimisation so reminders and steps keep working.
+1. Create an account with an email, a password of 8 or more characters and the invite code.
+2. In Settings, pick a look: Liquid Glass, Activity, Journal or Cards.
+3. Turn on step counting, payment notifications and the phone calendar as you like.
+4. Add the home screen widget from Settings.
+5. Exempt the app from battery optimisation so reminders and steps keep working.
+
+Documents need a Google Cloud OAuth client of type Android for `com.daybook.app` with your signing key's SHA-1,
+the Drive API enabled and the `drive.file` scope.
+
+## Server
+`server/` is Rust (axum) on Vercel with Neon Postgres. Variables: `DATABASE_URL`, `SIGNUP_CODE`, `GROQ_API_KEY`,
+`GEMINI_API_KEY`, optional `DAILY_AI_LIMIT`. Test with `server/test.sh` (needs podman and jq); deploy with
+`cd server && vercel deploy --prod`.
 
 ## Things to say
 `spent 120 on tea` · `had lunch for 90` · `remind me to call the bank at 4` · `dentist friday 5pm` ·
-`fixed the login bug` · `walked 4 km` · `goal: save 50000`
+`todo: renew passport` · `idea: an app for plants` · `fixed the login bug` · `walked 4 km` · `goal: save 50000`
 
 Anything else goes to Groq, then Gemini. Notes mentioning money are never sent to Gemini.
 
-## Not built yet
-Local on-device model, and importing git commits into the work log.
+See [privacy](docs/PRIVACY.md). Not built yet: password reset, local on-device model, git work log.
