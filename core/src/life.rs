@@ -741,7 +741,7 @@ mod tests {
         assert_eq!(s.left, Some(1_700_000));
         assert_eq!(s.categories.iter().find(|c| c.name == "family").unwrap().total, 1_000_000);
         assert_eq!(s.income[0].title, "Ravi");
-        b.capture("vish kapoor return 2000".into(), "typed".into(), CLOCK).unwrap();
+        b.capture("ravi sharma return 2000".into(), "typed".into(), CLOCK).unwrap();
         b.capture("bus return 50".into(), "typed".into(), CLOCK).unwrap();
         let after = b.snapshot(CLOCK).unwrap();
         assert_eq!(after.income.len(), 2);
