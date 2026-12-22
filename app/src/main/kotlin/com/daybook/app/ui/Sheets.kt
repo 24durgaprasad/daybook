@@ -4,9 +4,6 @@ package com.daybook.app.ui
 
 import android.Manifest
 import android.app.DatePickerDialog
-import android.appwidget.AppWidgetManager
-import android.content.ComponentName
-import com.daybook.app.platform.DayWidget
 import android.app.TimePickerDialog
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -93,6 +90,7 @@ fun Sheets(m: MainViewModel) {
                 is Sheet.Recurring -> SubscriptionForm(m, sheet.item)
                 is Sheet.HabitEdit -> HabitForm(m, sheet.habit)
                 is Sheet.DocumentView -> DocumentSheet(m, sheet.doc)
+                Sheet.Widgets -> WidgetGallery(m)
                 is Sheet.CardView -> CardPreview(m, sheet.id)
                 is Sheet.SavedCard -> CardForm(m, sheet.card)
                 Sheet.Search -> Search(m)
@@ -156,6 +154,12 @@ private fun Capture(m: MainViewModel) {
     }
 
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) toggle() }
+    LaunchedEffect(Unit) {
+        if (m.speakNow) {
+            m.speakNow = false
+            ask.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
     Title("What happened?")
     Field(text, "spent 120 on tea · dentist friday 5pm", lines = 3) { text = it }
     if (recording) {
@@ -383,12 +387,7 @@ private fun SettingsSheet(m: MainViewModel) {
                 }
             }
         }
-        TextButton(onClick = {
-            val manager = AppWidgetManager.getInstance(context)
-            if (!manager.requestPinAppWidget(ComponentName(context, DayWidget::class.java), null, null)) {
-                toast("Long-press your home screen, choose Widgets, then Daybook")
-            }
-        }) { T("Add the home screen widget", 13, 700) }
+        TextButton(onClick = { m.sheet = Sheet.Widgets }) { T("Choose home screen widgets", 13, 700) }
     }
     Group("Tracking and reminders") {
         var tick by remember { mutableStateOf(0) }

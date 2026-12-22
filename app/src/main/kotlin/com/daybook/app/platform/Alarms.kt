@@ -44,7 +44,7 @@ object Alarms {
 
     /** Makes the phone's alarms match the database. Safe to call as often as needed. */
     fun sync(c: Context) {
-        DayWidget.refresh(c)
+        Widgets.refresh(c)
         val alarms = c.getSystemService(AlarmManager::class.java)
         fun exact(at: Long, p: PendingIntent) =
             if (alarms.canScheduleExactAlarms()) alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, p)

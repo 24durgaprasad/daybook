@@ -38,11 +38,77 @@
             android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/files" />
         </provider>
-        <receiver android:name=".platform.DayWidget" android:exported="true" android:label="Daybook today">
+        <receiver android:name=".platform.RingsWidget" android:exported="false" android:label="Rings">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget" />
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_small_canvas" />
+        </receiver>
+        <receiver android:name=".platform.LeftWidget" android:exported="false" android:label="Money left">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_small_canvas" />
+        </receiver>
+        <receiver android:name=".platform.StepsWidget" android:exported="false" android:label="Step dial">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_small_canvas" />
+        </receiver>
+        <receiver android:name=".platform.HabitsWidget" android:exported="false" android:label="Habit streak">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_small_canvas" />
+        </receiver>
+        <receiver android:name=".platform.StripWidget" android:exported="false" android:label="Day strip">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_slim_strip" />
+        </receiver>
+        <receiver android:name=".platform.QuickWidget" android:exported="false" android:label="Quick add">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_slim_quick" />
+        </receiver>
+        <receiver android:name=".platform.BentoWidget" android:exported="false" android:label="Bento">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_medium_canvas" />
+        </receiver>
+        <receiver android:name=".platform.WeekWidget" android:exported="false" android:label="Spending week">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_medium_canvas" />
+        </receiver>
+        <receiver android:name=".platform.DayWidget" android:exported="false" android:label="Journal">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_medium_canvas" />
+        </receiver>
+        <receiver android:name=".platform.NextWidget" android:exported="false" android:label="Next up">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_medium_canvas" />
+        </receiver>
+        <receiver android:name=".platform.TodoWidget" android:exported="false" android:label="To-do list">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_large_todo" />
+        </receiver>
+        <receiver android:name=".platform.FullWidget" android:exported="false" android:label="Full dashboard">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_large_canvas" />
         </receiver>
         <receiver android:name=".platform.AlarmReceiver" android:exported="false" />
         <receiver android:name=".platform.BootReceiver" android:exported="false">

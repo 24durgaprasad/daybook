@@ -1,6 +1,6 @@
 package com.daybook.app
 
-import com.daybook.app.platform.DayWidget
+import com.daybook.app.platform.Widgets
 import android.content.ClipData
 import uniffi.daybook_core.Card
 import android.app.Application
@@ -51,6 +51,7 @@ sealed interface Sheet {
     data class Recurring(val item: Subscription?) : Sheet
     data class HabitEdit(val habit: Habit?) : Sheet
     data class DocumentView(val doc: Document) : Sheet
+    data object Widgets : Sheet
     data class CardView(val id: Long) : Sheet
     data class SavedCard(val card: Card?) : Sheet
     data object Search : Sheet
@@ -86,6 +87,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Set by the widget's Speak button: start recording as the note sheet opens. */
+    var speakNow = false
     var phoneEvents by mutableStateOf<List<PhoneEvent>>(emptyList())
         private set
     var tab by mutableStateOf(0)
@@ -125,7 +128,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         name = core.profile().name
         photo = core.setting("profile_photo")
         phoneEvents = PhoneCalendar.upcoming(getApplication())
-        viewModelScope.launch(Dispatchers.IO) { runCatching { DayWidget.refresh(getApplication()) } }
+        viewModelScope.launch(Dispatchers.IO) { runCatching { Widgets.refresh(getApplication()) } }
     }
 
     /** Called whenever the app comes to the front. */
@@ -137,6 +140,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // Files added while offline go up quietly, only if Drive is already allowed.
         if (signedIn && life.documents.any { it.driveId == null }) viewModelScope.launch { uploadQuietly() }
         Steps.sample(getApplication()) { refresh() }
+        viewModelScope.launch(Dispatchers.IO) { runCatching { Widgets.publishPreviews(getApplication()) } }
         processPending()
     }
 
@@ -170,6 +174,34 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (d.driveId == null) return null
         val token = quietToken() ?: return null
         return io { Drive.fetch(app, token, d) }.getOrNull()
+    }
+
+    /** Copies a file into the phone's Downloads folder, where other apps can open it. */
+    fun download(d: Document) {
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            val file = previewFile(d) ?: return@launch toast("This file is not on this phone")
+            val saved = io {
+                val values = android.content.ContentValues().apply {
+                    put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, d.name)
+                    put(android.provider.MediaStore.MediaColumns.MIME_TYPE, d.mime)
+                    put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
+                }
+                val uri = app.contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                    ?: throw java.io.IOException("Downloads is not available")
+                try {
+                    val out = app.contentResolver.openOutputStream(uri) ?: throw java.io.IOException("Could not write the file")
+                    out.use { to -> file.inputStream().use { it.copyTo(to) } }
+                    values.clear()
+                    values.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0)
+                    app.contentResolver.update(uri, values, null, null)
+                } catch (e: Exception) {
+                    app.contentResolver.delete(uri, null, null)
+                    throw e
+                }
+            }
+            toast(if (saved.isSuccess) "Saved to Downloads" else "Could not save the file")
+        }
     }
 
     /** Asks for Drive, because the person tapped a button to get this file back. */

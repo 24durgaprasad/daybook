@@ -2,7 +2,7 @@ package com.daybook.app
 
 import android.app.KeyguardManager
 import android.content.Intent
-import com.daybook.app.platform.DayWidget
+import com.daybook.app.platform.Widgets
 import android.hardware.biometrics.BiometricManager.Authenticators
 import android.hardware.biometrics.BiometricPrompt
 import android.os.Bundle
@@ -31,7 +31,17 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openFromWidget(intent: Intent) {
-        if (intent.getBooleanExtra(DayWidget.CAPTURE, false) && model.signedIn) model.sheet = Sheet.Capture
+        val where = intent.getStringExtra(Widgets.OPEN) ?: return
+        if (!model.signedIn) return
+        model.sheet = when (where) {
+            "capture" -> Sheet.Capture
+            "speak" -> Sheet.Capture.also { model.speakNow = true }
+            "expense" -> Sheet.Expense
+            "tasks" -> Sheet.Today("tasks")
+            "card" -> Sheet.SavedCard(null)
+            else -> null
+        }
+        listOf("today", "money", "plan", "me").indexOf(where).let { if (it >= 0) model.tab = it }
     }
 
     /** On unless switched off, as long as the phone itself has a screen lock. */

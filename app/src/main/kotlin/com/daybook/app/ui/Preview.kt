@@ -107,6 +107,7 @@ fun Preview(m: MainViewModel, d: Document) {
                 )
             }
         }
+        if (look is Look.Ready || look is Look.None) OutlinedButton(onClick = { m.download(d) }) { T("Download", 13, 700, p.accent) }
     }
     full?.let { image -> FullScreen(image, d.name) { full = null } }
 }
