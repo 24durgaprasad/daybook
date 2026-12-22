@@ -22,6 +22,7 @@ import com.daybook.app.platform.Filer
 import com.daybook.app.platform.Cloud
 import com.daybook.app.platform.PhoneCalendar
 import com.daybook.app.platform.PhoneEvent
+import com.daybook.app.platform.Photo
 import com.daybook.app.platform.Steps
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -36,6 +37,7 @@ import uniffi.daybook_core.Snapshot
 sealed interface Sheet {
     data object Capture : Sheet
     data object Settings : Sheet
+    data object Me : Sheet
     data object Expense : Sheet
     data class NewEvent(val at: Long) : Sheet
     data object CardEdit : Sheet
@@ -56,6 +58,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Google's consent screen, when Drive needs your permission. */
     var driveConsent by mutableStateOf<PendingIntent?>(null)
     private var afterConsent: (suspend (String) -> Unit)? = null
+    var name by mutableStateOf(core.profile().name)
+        private set
+    /** A small square JPEG kept with the journal, so it is backed up with it. */
+    var photo by mutableStateOf(core.setting("profile_photo"))
+        private set
+
+    fun rename(value: String) {
+        core.saveProfile(core.profile().copy(name = value.trim()))
+        changed()
+    }
+
+    fun choosePhoto(uri: Uri?) {
+        viewModelScope.launch {
+            io { uri?.let { Photo.encode(getApplication<Application>(), it) } ?: "" }
+                .onSuccess { core.setSetting("profile_photo", it); changed() }
+                .onFailure { toast("Could not use that picture") }
+        }
+    }
+
     var phoneEvents by mutableStateOf<List<PhoneEvent>>(emptyList())
         private set
     var tab by mutableStateOf(0)
@@ -92,6 +113,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun refresh() {
         data = core.snapshot(clock())
         life = core.life(clock())
+        name = core.profile().name
+        photo = core.setting("profile_photo")
         phoneEvents = PhoneCalendar.upcoming(getApplication())
     }
 

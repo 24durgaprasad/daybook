@@ -112,6 +112,19 @@ pub struct Insight {
     pub biggest_total: i64,
 }
 
+/// Totals since the first entry, for the profile page.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct Stats {
+    pub since: Option<i64>,
+    pub active_days: u32,
+    pub entries: u32,
+    pub spent: i64,
+    pub done: u32,
+    pub best_streak: u32,
+    pub walk_m: i64,
+    pub best_steps: i64,
+}
+
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct Life {
     pub habits: Vec<Habit>,
@@ -244,6 +257,25 @@ impl Daybook {
             documents: documents(&db)?,
             insight: insight(&db, clock)?,
         })
+    }
+
+    pub fn stats(&self, clock: Clock) -> Result<Stats> {
+        let db = self.db.lock().unwrap();
+        let (since, active_days, entries, spent, done) = db.query_row(
+            "SELECT MIN(at), COUNT(DISTINCT (at+?1)/86400), COUNT(*),
+                    COALESCE(SUM(CASE WHEN kind='expense' THEN amount END),0),
+                    COALESCE(SUM(kind='work' OR done),0) FROM entry",
+            [clock.offset],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )?;
+        let stride = crate::setting_i64(&db, "stride_cm", 74)?;
+        let (walk_m, best_steps) = db.query_row(
+            "SELECT COALESCE(SUM(steps*?1/100+extra_m),0), COALESCE(MAX(steps),0) FROM walk",
+            [stride],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let best_streak = habits(&db, clock.day(clock.now))?.iter().map(|h| h.best).max().unwrap_or(0);
+        Ok(Stats { since, active_days, entries, spent, done, best_streak, walk_m, best_steps })
     }
 
     /// Every event from `from` up to `to`, for showing one month of the calendar.
@@ -511,6 +543,18 @@ mod tests {
         assert!(b.events_between(CLOCK.now, later(30).now).unwrap().is_empty());
         assert_eq!(b.events_between(later(110).now, later(130).now).unwrap()[0].title, "Wedding");
         assert_eq!(b.snapshot(CLOCK).unwrap().upcoming.len(), 1);
+    }
+
+    #[test]
+    fn stats_add_up_over_all_time() {
+        let b = book();
+        assert_eq!(b.stats(CLOCK).unwrap().since, None);
+        b.add_expense(5000, "Tea".into(), later(-40).now).unwrap();
+        b.add_expense(2000, "Tea".into(), CLOCK.now).unwrap();
+        b.capture("fixed the bug".into(), "typed".into(), CLOCK).unwrap();
+        b.add_steps(1000, CLOCK).unwrap();
+        let s = b.stats(CLOCK).unwrap();
+        assert_eq!((s.active_days, s.entries, s.spent, s.done, s.walk_m, s.best_steps), (2, 3, 7000, 1, 740, 1000));
     }
 
     #[test]

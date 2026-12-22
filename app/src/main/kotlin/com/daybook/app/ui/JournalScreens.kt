@@ -116,7 +116,7 @@ private fun JournalSummary(s: Snapshot) {
 fun JournalToday(m: MainViewModel) {
     val p = LocalPalette.current
     val s = m.data
-    Header(at("d MMMM", now), at("EEEE", now), Icons.Settings, "Settings") { m.sheet = Sheet.Settings }
+    Greeting(m)
     when (p.style) {
         Style.ACTIVITY -> ActivityHero(s)
         Style.GLASS -> GlassHero(s)

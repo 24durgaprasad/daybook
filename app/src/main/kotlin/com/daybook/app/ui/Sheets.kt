@@ -19,6 +19,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -80,6 +82,7 @@ fun Sheets(m: MainViewModel) {
             when (sheet) {
                 Sheet.Capture -> Capture(m)
                 Sheet.Settings -> SettingsSheet(m)
+                Sheet.Me -> ProfilePage(m)
                 Sheet.Expense -> ExpenseForm(m)
                 is Sheet.NewEvent -> EventForm(m, sheet.at)
                 Sheet.CardEdit -> CardForm(m)
@@ -292,109 +295,129 @@ private fun SettingsSheet(m: MainViewModel) {
     fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
 
     Title("Settings")
-    T("Look", 12, 700, p.sub)
-    Style.entries.chunked(2).forEach { pair ->
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            pair.forEach { FilterChip(m.style == it.key, { m.chooseStyle(it.key) }, { T(it.label, 12) }) }
+    Row(
+        Modifier.fillMaxWidth().clickable { m.sheet = Sheet.Me }.padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Avatar(m, 56.dp) { m.sheet = Sheet.Me }
+        Column(Modifier.weight(1f).padding(start = 14.dp)) {
+            T(m.name.ifEmpty { "Add your name" }, 18, 700, family = p.heading)
+            T("Profile, photo and your stats", 12, color = p.sub)
+        }
+        T("›", 22, 700, p.sub)
+    }
+    Group("Appearance") {
+        T("Look", 12, 700, p.sub)
+        Style.entries.chunked(2).forEach { pair ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                pair.forEach { FilterChip(m.style == it.key, { m.chooseStyle(it.key) }, { T(it.label, 12) }) }
+            }
+        }
+        if (Style.of(m.style).hasDark) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("system" to "Follow phone", "light" to "Light", "dark" to "Dark").forEach { (value, label) ->
+                    FilterChip(m.theme == value, { m.chooseTheme(value) }, { T(label, 12) })
+                }
+            }
+        }
+        TextButton(onClick = {
+            val manager = AppWidgetManager.getInstance(context)
+            if (!manager.requestPinAppWidget(ComponentName(context, DayWidget::class.java), null, null)) {
+                toast("Long-press your home screen, choose Widgets, then Daybook")
+            }
+        }) { T("Add the home screen widget", 13, 700) }
+    }
+    Group("Tracking and reminders") {
+        var tick by remember { mutableStateOf(0) }
+        fun on(key: String) = tick.let { context.flag(key) }
+        fun setFlag(key: String, value: Boolean) {
+            core.setSetting(key, if (value) "1" else "0")
+            tick++
+            m.changed()
+        }
+        val askSteps = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+            if (it) { setFlag("steps_on", true); Steps.sample(context) { m.refresh() } } else toast("Permission is needed to count steps")
+        }
+        val askCalendar = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++; m.refresh() }
+        val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+        LaunchedEffect(Unit) { askNotify.launch(Manifest.permission.POST_NOTIFICATIONS) }
+
+        Toggle("Count steps", "From the phone's own sensor", on("steps_on")) {
+            if (!it) { setFlag("steps_on", false); Steps.forget(context) }
+            else if (Steps.granted(context)) { setFlag("steps_on", true); Steps.sample(context) { m.refresh() } }
+            else askSteps.launch(Manifest.permission.ACTIVITY_RECOGNITION)
+        }
+        Toggle("Read payment notifications", "UPI, bank and SMS apps. Also allow notification access.", on("payments_on")) {
+            setFlag("payments_on", it)
+            if (it) context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        }
+        Toggle("Morning and night summary", "7:00 and 21:00", on("summaries_on")) { setFlag("summaries_on", it) }
+        TextButton(onClick = { askCalendar.launch(Manifest.permission.READ_CALENDAR) }) { T("Show phone calendar in Plan", 13) }
+        TextButton(onClick = { context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }) {
+            T("Battery settings (let Daybook run)", 13)
         }
     }
-    if (Style.of(m.style).hasDark) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("system" to "Follow phone", "light" to "Light", "dark" to "Dark").forEach { (value, label) ->
-                FilterChip(m.theme == value, { m.chooseTheme(value) }, { T(label, 12) })
+    Group("Budgets and goals") {
+        var daily by remember { mutableStateOf((m.data.dailyBudget / 100).toString()) }
+        var monthly by remember { mutableStateOf((m.data.monthlyBudget / 100).toString()) }
+        var walk by remember { mutableStateOf((m.data.walkGoalM / 1000.0).toString()) }
+        var stride by remember { mutableStateOf(core.setting("stride_cm") ?: "74") }
+        Field(daily, "Daily budget ₹", number = true) { daily = it }
+        Field(monthly, "Monthly budget ₹", number = true) { monthly = it }
+        Field(walk, "Walk goal in km", number = true) { walk = it }
+        Field(stride, "Step length in cm", number = true) { stride = it }
+        Button(onClick = {
+            daily.toLongOrNull()?.let { core.setSetting("daily_budget", (it * 100).toString()) }
+            monthly.toLongOrNull()?.let { core.setSetting("monthly_budget", (it * 100).toString()) }
+            walk.toDoubleOrNull()?.let { core.setSetting("walk_goal_m", Math.round(it * 1000).toString()) }
+            stride.toIntOrNull()?.let { core.setSetting("stride_cm", it.toString()) }
+            m.changed()
+            toast("Saved")
+        }) { T("Save limits", 13, 700, p.onAccent) }
+    }
+    Group("Privacy and account") {
+        var lock by remember { mutableStateOf(core.setting("app_lock") != "0") }
+        Toggle("App lock", "Fingerprint or phone PIN when you open Daybook", lock) {
+            core.setSetting("app_lock", if (it) "1" else "0")
+            lock = it
+        }
+        T(Cloud.email(context), 15, 600)
+        T("Your journal is backed up to your account after each change.", 12, color = p.sub)
+        var confirmDelete by remember { mutableStateOf(false) }
+        Row {
+            TextButton(onClick = { m.signOut() }) { T("Sign out", 13, 700) }
+            TextButton(onClick = { if (confirmDelete) m.deleteAccount() else confirmDelete = true }) {
+                T(if (confirmDelete) "Tap again to delete for good" else "Delete account", 13, color = p.accent)
             }
         }
     }
-
-    Section("Privacy")
-    var lock by remember { mutableStateOf(core.setting("app_lock") != "0") }
-    Toggle("App lock", "Fingerprint or phone PIN when you open Daybook", lock) {
-        core.setSetting("app_lock", if (it) "1" else "0")
-        lock = it
-    }
-
-    Section("Account")
-    T(Cloud.email(context), 15, 600)
-    T("Your journal is backed up to your account after each change.", 12, color = p.sub)
-    var confirmDelete by remember { mutableStateOf(false) }
-    Row {
-        TextButton(onClick = { m.signOut() }) { T("Sign out", 13, 700) }
-        TextButton(onClick = { if (confirmDelete) m.deleteAccount() else confirmDelete = true }) {
-            T(if (confirmDelete) "Tap again to delete for good" else "Delete account", 13, color = p.accent)
+    Group("Backup file") {
+        T("A file copy you keep yourself.", 12, color = p.sub)
+        val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+            uri ?: return@rememberLauncherForActivityResult
+            runCatching { context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(core.exportJson().toByteArray()) } }
+                .onSuccess { toast("Backup saved") }.onFailure { toast("Backup failed") }
+        }
+        val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            uri ?: return@rememberLauncherForActivityResult
+            runCatching { core.importJson(context.contentResolver.openInputStream(uri)!!.bufferedReader().use { it.readText() }) }
+                .onSuccess { m.changed(); toast("Restored") }.onFailure { toast("That file is not a Daybook backup") }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { export.launch("daybook-backup.json") }) { T("Export") }
+            OutlinedButton(onClick = { restore.launch(arrayOf("application/json")) }) { T("Restore (replaces all)") }
         }
     }
+}
 
-    TextButton(onClick = {
-        val manager = AppWidgetManager.getInstance(context)
-        if (!manager.requestPinAppWidget(ComponentName(context, DayWidget::class.java), null, null)) {
-            toast("Long-press your home screen, choose Widgets, then Daybook")
-        }
-    }) { T("Add the home screen widget", 13, 700) }
-
-    Section("Automatic tracking")
-    var tick by remember { mutableStateOf(0) }
-    fun on(key: String) = tick.let { context.flag(key) }
-    fun setFlag(key: String, value: Boolean) {
-        core.setSetting(key, if (value) "1" else "0")
-        tick++
-        m.changed()
-    }
-    val askSteps = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        if (it) { setFlag("steps_on", true); Steps.sample(context) { m.refresh() } } else toast("Permission is needed to count steps")
-    }
-    val askCalendar = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++; m.refresh() }
-    val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
-    LaunchedEffect(Unit) { askNotify.launch(Manifest.permission.POST_NOTIFICATIONS) }
-
-    Toggle("Count steps", "From the phone's own sensor", on("steps_on")) {
-        if (!it) { setFlag("steps_on", false); Steps.forget(context) }
-        else if (Steps.granted(context)) { setFlag("steps_on", true); Steps.sample(context) { m.refresh() } }
-        else askSteps.launch(Manifest.permission.ACTIVITY_RECOGNITION)
-    }
-    Toggle("Read payment notifications", "UPI, bank and SMS apps. Also allow notification access.", on("payments_on")) {
-        setFlag("payments_on", it)
-        if (it) context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-    }
-    Toggle("Morning and night summary", "7:00 and 21:00", on("summaries_on")) { setFlag("summaries_on", it) }
-    TextButton(onClick = { askCalendar.launch(Manifest.permission.READ_CALENDAR) }) { T("Show phone calendar in Plan", 13) }
-    TextButton(onClick = { context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }) {
-        T("Battery settings (let Daybook run)", 13)
-    }
-
-    Section("Limits")
-    var daily by remember { mutableStateOf((m.data.dailyBudget / 100).toString()) }
-    var monthly by remember { mutableStateOf((m.data.monthlyBudget / 100).toString()) }
-    var walk by remember { mutableStateOf((m.data.walkGoalM / 1000.0).toString()) }
-    var stride by remember { mutableStateOf(core.setting("stride_cm") ?: "74") }
-    Field(daily, "Daily budget ₹", number = true) { daily = it }
-    Field(monthly, "Monthly budget ₹", number = true) { monthly = it }
-    Field(walk, "Walk goal in km", number = true) { walk = it }
-    Field(stride, "Step length in cm", number = true) { stride = it }
-    Button(onClick = {
-        daily.toLongOrNull()?.let { core.setSetting("daily_budget", (it * 100).toString()) }
-        monthly.toLongOrNull()?.let { core.setSetting("monthly_budget", (it * 100).toString()) }
-        walk.toDoubleOrNull()?.let { core.setSetting("walk_goal_m", Math.round(it * 1000).toString()) }
-        stride.toIntOrNull()?.let { core.setSetting("stride_cm", it.toString()) }
-        m.changed()
-        toast("Saved")
-    }) { T("Save limits", 13, 700, p.onAccent) }
-
-    Section("Backup")
-    T("A file copy you keep yourself.", 12, color = p.sub)
-    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        uri ?: return@rememberLauncherForActivityResult
-        runCatching { context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(core.exportJson().toByteArray()) } }
-            .onSuccess { toast("Backup saved") }.onFailure { toast("Backup failed") }
-    }
-    val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri ?: return@rememberLauncherForActivityResult
-        runCatching { core.importJson(context.contentResolver.openInputStream(uri)!!.bufferedReader().use { it.readText() }) }
-            .onSuccess { m.changed(); toast("Restored") }.onFailure { toast("That file is not a Daybook backup") }
-    }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = { export.launch("daybook-backup.json") }) { T("Export") }
-        OutlinedButton(onClick = { restore.launch(arrayOf("application/json")) }) { T("Restore (replaces all)") }
-    }
+@Composable
+private fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
+    val p = LocalPalette.current
+    T(title.uppercase(), 11, 700, p.accent, modifier = Modifier.padding(start = 4.dp, top = 18.dp, bottom = 8.dp))
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(p.line.copy(alpha = .3f)).padding(14.dp),
+        content = content,
+    )
 }
 
 @Composable
