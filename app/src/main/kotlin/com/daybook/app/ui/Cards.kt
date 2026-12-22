@@ -10,8 +10,6 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -34,11 +32,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -46,7 +42,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.zIndex
 import com.daybook.app.MainViewModel
 import com.daybook.app.Sheet
 import com.daybook.app.platform.Keys
@@ -107,52 +102,44 @@ private fun copy(context: Context, value: String) {
     context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
 }
 
-/** Cards overlapping like a wallet. Tapping one brings it to the top with its details. */
+/** Cards overlapping like a wallet. Tapping one opens its preview. */
 @Composable
 fun CardWallet(m: MainViewModel) {
-    val p = LocalPalette.current
-    val context = LocalContext.current
     val cards = m.life.cards
-    var open by rememberSaveable { mutableStateOf<Long?>(null) }
-    val selected = cards.firstOrNull { it.id == open }
-
     if (cards.isEmpty()) Empty("Your Aadhaar, licence, insurance and other cards, ready to show.")
-    else {
-        val height by animateDpAsState(if (selected != null) CARD else CARD + PEEK * (cards.size - 1), label = "wallet")
-        Box(Modifier.fillMaxWidth().height(height)) {
-            cards.forEachIndexed { i, card ->
-                val chosen = card.id == open
-                val top by animateDpAsState(if (selected == null) PEEK * i else 0.dp, label = "card")
-                val seen by animateFloatAsState(if (selected == null || chosen) 1f else 0f, label = "fade")
-                // A hidden card must not take taps meant for the open one.
-                if (seen > 0f) {
-                    CardFace(card, Modifier.zIndex(if (chosen) 100f else i.toFloat()).offset(y = top).alpha(seen)) {
-                        open = if (chosen) null else card.id
-                    }
-                }
-            }
-        }
-    }
-    if (selected != null) {
-        val number = remember(selected.number) { Keys.unseal(selected.number).orEmpty() }
-        val photos = listOfNotNull(selected.front, selected.back).mapNotNull { id -> m.life.documents.firstOrNull { it.id == id } }
-        if (photos.isEmpty()) Empty("No photo yet. Tap Edit to add the front and back.")
-        photos.forEach { Preview(m, it) }
-        Panel(Modifier.padding(top = 12.dp)) {
-            Leader("Name on card", selected.holder.ifBlank { "Not set" })
-            Leader("Valid until", selected.expiry.ifBlank { "Not set" })
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(enabled = number.isNotEmpty(), onClick = {
-                    copy(context, number)
-                    Toast.makeText(context, "Number copied", Toast.LENGTH_SHORT).show()
-                }) { T("Copy number", 12, 700) }
-                OutlinedButton(onClick = { m.shareCard(selected) }) { T("Share", 12, 700) }
-                OutlinedButton(onClick = { m.sheet = Sheet.SavedCard(selected) }) { T("Edit", 12, 700) }
-            }
+    else Box(Modifier.fillMaxWidth().height(CARD + PEEK * (cards.size - 1))) {
+        cards.forEachIndexed { i, card ->
+            CardFace(card, Modifier.offset(y = PEEK * i)) { m.sheet = Sheet.CardView(card.id) }
         }
     }
     Button(onClick = { m.sheet = Sheet.SavedCard(null) }, modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
-        T("Add a card", 14, 700, p.onAccent)
+        T("Add a card", 14, 700, LocalPalette.current.onAccent)
+    }
+}
+
+/** The card's photos first, then its details. */
+@Composable
+fun CardPreview(m: MainViewModel, id: Long) {
+    val context = LocalContext.current
+    val card = m.life.cards.firstOrNull { it.id == id } ?: return
+    val number = remember(card.number) { Keys.unseal(card.number).orEmpty() }
+    val photos = listOfNotNull(card.front, card.back).mapNotNull { photo -> m.life.documents.firstOrNull { it.id == photo } }
+    Title(card.name)
+    photos.forEach { Preview(m, it) }
+    if (photos.isEmpty()) {
+        CardFace(card, Modifier) {}
+        Empty("No photo yet. Tap Edit to add the front and back.")
+    }
+    if (number.isNotEmpty()) Leader("Number", number)
+    if (card.holder.isNotBlank()) Leader("Name on card", card.holder)
+    if (card.expiry.isNotBlank()) Leader("Valid until", card.expiry)
+    Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (number.isNotEmpty()) OutlinedButton(onClick = {
+            copy(context, number)
+            Toast.makeText(context, "Number copied", Toast.LENGTH_SHORT).show()
+        }) { T("Copy number", 12, 700) }
+        if (photos.isNotEmpty()) OutlinedButton(onClick = { m.shareCard(card) }) { T("Share", 12, 700) }
+        OutlinedButton(onClick = { m.sheet = Sheet.SavedCard(card) }) { T("Edit", 12, 700) }
     }
 }
 

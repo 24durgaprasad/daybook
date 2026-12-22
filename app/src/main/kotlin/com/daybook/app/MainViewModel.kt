@@ -51,6 +51,7 @@ sealed interface Sheet {
     data class Recurring(val item: Subscription?) : Sheet
     data class HabitEdit(val habit: Habit?) : Sheet
     data class DocumentView(val doc: Document) : Sheet
+    data class CardView(val id: Long) : Sheet
     data class SavedCard(val card: Card?) : Sheet
     data object Search : Sheet
     data class Edit(val entry: Entry) : Sheet

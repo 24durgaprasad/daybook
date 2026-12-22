@@ -93,6 +93,7 @@ fun Sheets(m: MainViewModel) {
                 is Sheet.Recurring -> SubscriptionForm(m, sheet.item)
                 is Sheet.HabitEdit -> HabitForm(m, sheet.habit)
                 is Sheet.DocumentView -> DocumentSheet(m, sheet.doc)
+                is Sheet.CardView -> CardPreview(m, sheet.id)
                 is Sheet.SavedCard -> CardForm(m, sheet.card)
                 Sheet.Search -> Search(m)
                 is Sheet.Edit -> Edit(m, sheet.entry)

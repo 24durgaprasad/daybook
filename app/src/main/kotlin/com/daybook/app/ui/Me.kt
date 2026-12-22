@@ -77,32 +77,33 @@ fun JournalMe(m: MainViewModel) {
     Section("My cards")
     CardWallet(m)
 
-    Section("Documents")
-    val documents = m.life.documents
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { m.addDocument(it, null) } }
-    if (documents.isEmpty()) Empty("Bills, receipts and papers, saved on this phone.")
-    else Panel {
-        documents.forEach { d ->
-            Row(
-                Modifier.fillMaxWidth().clickable { m.sheet = Sheet.DocumentView(d) }.padding(vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.Paperclip, null, Modifier.size(18.dp), p.third)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    T(d.name, 15, 600, lines = 1)
-                    T(
-                        "${day(d.added)} · " + if (d.driveId != null) "also in Drive" else "on this phone",
-                        12, color = p.sub,
-                    )
+    // Card photos open from their card and receipts from their expense, so only loose files are listed.
+    val photos = m.life.cards.flatMap { listOfNotNull(it.front, it.back) }.toSet()
+    val documents = m.life.documents.filter { it.id !in photos && it.entryId == null }
+    if (documents.isNotEmpty()) {
+        Section("Other files")
+        Panel {
+            documents.forEach { d ->
+                Row(
+                    Modifier.fillMaxWidth().clickable { m.sheet = Sheet.DocumentView(d) }.padding(vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Paperclip, null, Modifier.size(18.dp), p.third)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        T(d.name, 15, 600, lines = 1)
+                        T(
+                            "${day(d.added)} · " + if (d.driveId != null) "also in Drive" else "on this phone",
+                            12, color = p.sub,
+                        )
+                    }
+                    T("${(d.size + 1023) / 1024} KB", 12, color = p.sub)
                 }
-                T("${(d.size + 1023) / 1024} KB", 12, color = p.sub)
             }
         }
     }
-    Add("Add a document") { pick.launch(arrayOf("*/*")) }
 
-    Section("My card")
+    Section("My contact card")
     val qr = m.core.cardQr()
     if (qr == null) Empty("Add your details and share them with a QR code.")
     else Panel {
