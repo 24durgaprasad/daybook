@@ -1,5 +1,6 @@
 package com.daybook.app
 
+import com.daybook.app.platform.Payments
 import com.daybook.app.platform.Widgets
 import android.content.ClipData
 import uniffi.daybook_core.Card
@@ -133,6 +134,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Called whenever the app comes to the front. */
     fun resume() {
+        Payments.reconnect(getApplication())
         signedIn = Cloud.token(getApplication()) != null
         refresh()
         if (signedIn && !Cloud.synced(getApplication())) viewModelScope.launch { reconcile() }

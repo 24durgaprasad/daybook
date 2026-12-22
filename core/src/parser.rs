@@ -276,27 +276,41 @@ pub fn parse_clause(text: &str, now: NaiveDateTime) -> Option<Item> {
 
 /// Reads a bank or UPI notification. Only money going out is recorded.
 pub fn parse_payment(text: &str, sms: bool) -> Option<(i64, String)> {
-    let lower = text.to_lowercase();
     // Friends send texts too. Only a message that names an account or card counts as a bank's.
-    if sms && !re!(r"(?i)\b(a/c|acct?|account|card|upi ref|upi:)").is_match(text) {
+    if sms && !re!(r"(?i)\b(a/?c|acct?|account|card|upi ref|upi:|upi user)").is_match(text) {
         return None;
     }
-    let out = ["debited", "paid", "sent", "spent", "withdrawn", "payment of"].iter().any(|w| lower.contains(w));
-    let skip = ["credited to your", "received", "refund", "otp", "request", "due", "failed", "declined", "cashback", "offer", "will be"]
-        .iter()
-        .any(|w| lower.contains(w));
-    if !out || skip {
+    // Warnings such as "never share your OTP" say nothing about the payment.
+    let text = re!(r"(?i)\b(?:do not|don't|never) (?:share|disclose)[^.\n]*").replace_all(text, "");
+    let text = text.as_ref();
+    let never = re!(r"(?i)\botp\b|\bfailed\b|\bdeclined\b|\bpending\b|\brefund|\brevers(?:ed|al)\b|\bnot (?:been )?debited\b|\b(?:paid|sent) you\b|\bto you\b|\bwill be (?:auto[- ]?)?(?:debited|deducted|paid|charged)\b|\brequest(?:ed|ing)? (?:money|payment|₹|rs|inr)");
+    if never.is_match(text) {
         return None;
     }
-    let amount = re!(r"(?i)(?:₹|\brs\.?|\binr)\s*([\d,]+(?:\.\d{1,2})?)").captures(text)?;
+    // A clear debit counts even if the message also mentions an offer or cashback.
+    let clear = re!(r"(?i)\bdebited\b|\byou(?:'ve|’ve| have)? (?:paid|sent)\b|\b(?:paid|sent)\s*(?:₹|rs\b|rs\.|inr)|\bpaid to\b|\bpayment successful\b");
+    let likely = re!(r"(?i)\b(?:paid|sent|spent|withdrawn|transferred|payment (?:of|to))\b");
+    let other = re!(r"(?i)credited to your|\breceived\b|\brequest|\bdue\b|\bcashback\b|\boffers?\b|\bwill be\b");
+    if !clear.is_match(text) && (!likely.is_match(text) || other.is_match(text)) {
+        return None;
+    }
+    // Prefer the amount beside the verb over a balance or cashback. Some banks write "debited by 50.0".
+    let amount = re!(r"(?i)\b(?:debited|paid|sent|spent|withdrawn)\s+(?:by|for|with|of)?\s*(?:₹|\brs\.?\s*:?|\binr\.?\s*:?)\s*([\d,]+(?:\.\d{1,2})?)").captures(text)
+        .or_else(|| re!(r"(?i)\bdebited (?:by|for|with)\s*([\d,]+(?:\.\d{1,2})?)").captures(text))
+        .or_else(|| re!(r"(?i)(?:₹|\brs\.?\s*:?|\binr\.?\s*:?)\s*([\d,]+(?:\.\d{1,2})?)\s*(?:has been |is |was )?(?:debited|paid|sent|spent|withdrawn)").captures(text))
+        .or_else(|| re!(r"(?i)(?:₹|\brs\.?\s*:?|\binr\.?\s*:?)\s*([\d,]+(?:\.\d{1,2})?)").captures(text))?;
     let paise = (number(&amount[1]) * 100.0).round() as i64;
-    let who = re!(r"(?i)\b(?:to|at)\s+([A-Za-z][A-Za-z0-9 &._'-]{1,30}?)(?:\s+(?:on|via|using|ref|upi|from)\b|[.,;(]|$)")
-        .captures(text)
+    let who = re!(r"(?i)\b(?:to|at)\s+([A-Za-z][A-Za-z0-9 &._'@-]{1,40}?)(?:\s+(?:on|via|using|ref|refno|upi|from|is|was|successful)\b|[.,;:(!\n]|$)")
+        .captures_iter(text)
         .map(|c| c[1].trim().to_string())
-        .filter(|w| !w.to_lowercase().starts_with("your"))
-        .unwrap_or_else(|| "Payment".into());
+        .find(|w| !w.contains('@') && !re!(r"(?i)^(?:your|block|report|a/?c|acct)\b").is_match(w))
+        .or_else(|| re!(r"(?i);\s*([A-Za-z][A-Za-z0-9 &._'-]{1,30}?)\s+credited").captures(text).map(|c| c[1].trim().to_string()))
+        .unwrap_or_else(|| UNKNOWN_PAYEE.into());
     (paise > 0).then_some((paise, who))
 }
+
+/// The title used when a message does not say who was paid.
+pub const UNKNOWN_PAYEE: &str = "Payment";
 
 #[cfg(test)]
 mod tests {
@@ -375,5 +389,25 @@ mod tests {
         assert_eq!(parse_payment("₹500 received from Anil", false), None);
         assert_eq!(parse_payment("OTP for payment of Rs 900 is 1234", false), None);
         assert_eq!(parse_payment("Anil. I paid Rs 500 for the tickets", true), None);
+        // Made-up messages in the shapes banks and UPI apps use.
+        for (text, sms, paise, who) in [
+            ("Dear UPI user A/C X0000 debited by 50.0 on date 22Dec26 trf to RAVI STORES Refno 000000. If not u? call 1800000000", true, 5000, "RAVI STORES"),
+            ("Sent Rs.10.00\nFrom HDFC Bank A/C *0000\nTo RAVI STORES\nOn 22/12/26\nRef 000000", true, 1000, "RAVI STORES"),
+            ("Sent Rs.75.00 from Kotak Bank AC X0000 to ravi@upi on 22-12-26.UPI Ref 000000.", true, 7500, "Payment"),
+            ("ICICI Bank Acct XX000 debited for Rs 60.00 on 22-Dec-26; RAVI STORES credited. UPI:000000.", true, 6000, "RAVI STORES"),
+            ("A/c *0000 Debited for Rs:90.00 on 22-12-2026 by Mob Bk. Avl Bal Rs:1000.00", true, 9000, "Payment"),
+            ("INR 45.00 debited from A/c XX00. Never share your OTP with anyone.", true, 4500, "Payment"),
+            ("Payment successful. ₹120 paid to Ravi Stores. You earned ₹5 cashback", false, 12000, "Ravi Stores"),
+            ("You earned ₹5 cashback. You paid ₹120 to Ravi Stores", false, 12000, "Ravi Stores"),
+        ] {
+            assert_eq!(parse_payment(text, sms), Some((paise, who.into())), "{text}");
+        }
+        for text in [
+            "Anil paid you ₹500", "Payment of ₹80 to Ravi Stores failed", "Get ₹50 cashback when you spend. Offer ends today",
+            "Ravi has requested ₹300", "Rs 500 will be debited from A/c XX00 tomorrow", "123456 is the OTP for Rs 900 to be debited from A/c XX00",
+            "A/c XX00 credited with Rs 500 received from ANIL", "Your bill of ₹900 is due",
+        ] {
+            assert_eq!(parse_payment(text, false), None, "{text}");
+        }
     }
 }

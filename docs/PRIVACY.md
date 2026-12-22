@@ -10,6 +10,6 @@ Draft. Have it checked before offering the app to other people.
 
 **Documents:** files and card photos are saved on your phone, unencrypted, in storage other apps cannot read. They are not in the account backup and never pass through our server. If you connect Google Drive, copies go straight to your own Drive, where Daybook can see only the files it created.
 
-**Payment notifications:** read only if you turn it on. Only the amount and payee are kept.
+**Payment notifications:** read only if you turn it on, and only from UPI, bank and SMS apps. The amount, payee and time are kept, plus which app it came from. The message itself is not.
 
 **Deleting:** Settings, Delete account removes your account and backups from the server. Files in Drive stay until you delete them.

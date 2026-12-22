@@ -1,5 +1,6 @@
 package com.daybook.app.ui
 
+import com.daybook.app.platform.Payments
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,6 +21,7 @@ fun Setup(m: MainViewModel) {
     val missing = listOfNotNull(
         ("Walk tracking" to "Turn on Count steps").takeIf { !context.flag("steps_on") },
         ("Automatic spending" to "Turn on Read payment notifications").takeIf { !context.flag("payments_on") },
+        ("Automatic spending" to "Allow notification access").takeIf { context.flag("payments_on") && !Payments.allowed(context) },
     )
     if (missing.isEmpty()) return
     Section("Finish setting up")

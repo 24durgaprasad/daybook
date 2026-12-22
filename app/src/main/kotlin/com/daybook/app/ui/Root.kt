@@ -1,5 +1,6 @@
 package com.daybook.app.ui
 
+import com.daybook.app.platform.Payments
 import android.view.WindowInsetsController
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -87,6 +88,7 @@ fun Root(m: MainViewModel, unlock: () -> Unit) {
         }
         if (m.signedIn) Sheets(m)
         Conflict(m)
+        LaunchedEffect(Payments.added) { if (Payments.added > 0) m.changed() }
         if (m.locked) LockScreen(unlock)
     }
 }

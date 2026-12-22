@@ -2,6 +2,7 @@
 
 package com.daybook.app.ui
 
+import com.daybook.app.platform.Payments
 import android.Manifest
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
@@ -409,9 +410,26 @@ private fun SettingsSheet(m: MainViewModel) {
             else if (Steps.granted(context)) { setFlag("steps_on", true); Steps.sample(context) { m.refresh() } }
             else askSteps.launch(Manifest.permission.ACTIVITY_RECOGNITION)
         }
-        Toggle("Read payment notifications", "UPI, bank and SMS apps. Also allow notification access.", on("payments_on")) {
+        val openAccess = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { Payments.reconnect(context); tick++ }
+        Toggle("Read payment notifications", "UPI, bank and SMS apps", on("payments_on")) {
             setFlag("payments_on", it)
-            if (it) context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            if (it && !Payments.allowed(context)) openAccess.launch(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        }
+        if (on("payments_on")) {
+            val allowed = tick.let { Payments.allowed(context) }
+            val seen = Payments.added.let { Payments.prefs(context) }
+            T(
+                when {
+                    !allowed -> "Not working: Android has not allowed notification access."
+                    !Payments.connected -> "Allowed, but Android has not connected it. Switch the access off and on again."
+                    seen.contains("last") -> "Working. Last payment read: ${seen.getString("last", "")}, ${day(seen.getLong("last_at", 0))} ${time(seen.getLong("last_at", 0))}"
+                    else -> "Working. No payment read yet."
+                },
+                12, 600, if (allowed && Payments.connected) p.sub else p.accent,
+            )
+            if (!allowed || !Payments.connected) TextButton(onClick = { openAccess.launch(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }) {
+                T("Open notification access", 13, 700)
+            }
         }
         Toggle("Morning and night summary", "7:00 and 21:00", on("summaries_on")) { setFlag("summaries_on", it) }
         TextButton(onClick = { askCalendar.launch(Manifest.permission.READ_CALENDAR) }) { T("Show phone calendar in Plan", 13) }

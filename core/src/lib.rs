@@ -360,12 +360,18 @@ impl Daybook {
         let Some((paise, who)) = parser::parse_payment(&text, sms) else { return Ok(None) };
         let db = self.db.lock().unwrap();
         // Banks and UPI apps often both notify about one payment.
-        let seen: i64 = db.query_row(
-            "SELECT COUNT(*) FROM entry WHERE source='payment' AND amount=?1 AND at>?2",
-            params![paise, clock.now - 180],
-            |r| r.get(0),
-        )?;
-        if seen > 0 {
+        let seen: Option<(i64, String)> = db
+            .query_row(
+                "SELECT id,title FROM entry WHERE source='payment' AND amount=?1 AND ABS(at-?2)<180",
+                params![paise, clock.now],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        if let Some((id, title)) = seen {
+            // The second message may be the one that names who was paid.
+            if title == parser::UNKNOWN_PAYEE && who != title {
+                db.execute("UPDATE entry SET title=?2, category=?3 WHERE id=?1", params![id, who, parser::category_of(&who)])?;
+            }
             return Ok(None);
         }
         db.execute(
@@ -706,7 +712,10 @@ mod tests {
         let b = book();
         assert!(b.payment("Rs 250 debited to SWIGGY".into(), false, CLOCK).unwrap().is_some());
         assert!(b.payment("You paid ₹250 to Swiggy".into(), false, CLOCK).unwrap().is_none());
-        assert_eq!(b.snapshot(CLOCK).unwrap().spent_today, 25000);
+        assert!(b.payment("Rs 75 debited from A/c XX00".into(), true, CLOCK).unwrap().is_some());
+        assert!(b.payment("You paid ₹75 to Ravi Stores".into(), false, CLOCK).unwrap().is_none());
+        assert!(b.snapshot(CLOCK).unwrap().timeline.iter().any(|e| e.title == "Ravi Stores" && e.amount == 7500));
+        assert_eq!(b.snapshot(CLOCK).unwrap().spent_today, 25000 + 7500);
     }
 
     #[test]
