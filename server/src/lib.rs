@@ -26,8 +26,6 @@ type Boxed = Box<dyn std::error::Error + Send + Sync>;
 
 pub struct Config {
     pub database_url: String,
-    /// Needed to create an account, so strangers cannot spend the AI quota.
-    pub signup_code: String,
     pub groq_key: Option<String>,
     pub gemini_key: Option<String>,
     pub daily_ai_limit: i32,
@@ -38,7 +36,6 @@ impl Config {
         let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
         Ok(Config {
             database_url: var("DATABASE_URL").ok_or("DATABASE_URL is not set")?,
-            signup_code: var("SIGNUP_CODE").ok_or("SIGNUP_CODE is not set")?,
             groq_key: var("GROQ_API_KEY"),
             gemini_key: var("GEMINI_API_KEY"),
             daily_ai_limit: var("DAILY_AI_LIMIT").and_then(|v| v.parse().ok()).unwrap_or(100),
@@ -50,7 +47,6 @@ struct App {
     pool: PgPool,
     schema: OnceCell<()>,
     ai: ai::Ai,
-    signup_code: String,
     daily_ai_limit: i32,
 }
 
@@ -131,8 +127,6 @@ impl FromRequestParts<Shared> for User {
 struct Credentials {
     email: String,
     password: String,
-    #[serde(default)]
-    code: String,
 }
 
 async fn session(db: &PgPool, user: i64, email: &str) -> Reply {
@@ -149,9 +143,6 @@ async fn session(db: &PgPool, user: i64, email: &str) -> Reply {
 
 async fn signup(State(app): State<Shared>, Json(c): Json<Credentials>) -> Reply {
     let email = c.email.trim().to_lowercase();
-    if c.code != app.signup_code {
-        return Err(Fail(StatusCode::FORBIDDEN, "That invite code is not right."));
-    }
     // An email address or a plain username.
     if !(3..=200).contains(&email.len()) || email.contains(char::is_whitespace) {
         return Err(Fail(StatusCode::BAD_REQUEST, "Use an email or a username of at least 3 characters."));
@@ -291,7 +282,6 @@ pub fn app(config: Config) -> Result<Router, Boxed> {
             groq_key: config.groq_key,
             gemini_key: config.gemini_key,
         },
-        signup_code: config.signup_code,
         daily_ai_limit: config.daily_ai_limit,
     });
     Ok(Router::new()

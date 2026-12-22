@@ -235,12 +235,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun why(e: Throwable) = (e as? Cloud.Refused)?.message ?: "Cannot reach the server. Check your connection."
 
-    fun signIn(email: String, password: String, code: String, create: Boolean) {
+    fun signIn(email: String, password: String, create: Boolean) {
         val app = getApplication<Application>()
         busy = true
         authError = ""
         viewModelScope.launch {
-            io { Cloud.signIn(app, email, password, code, create) }
+            io { Cloud.signIn(app, email, password, create) }
                 .onSuccess { reconcile(); signedIn = true; processPending() }
                 .onFailure { authError = why(it) }
             busy = false

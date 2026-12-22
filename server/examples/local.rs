@@ -1,4 +1,4 @@
-//! Runs the same router on localhost: DATABASE_URL=... SIGNUP_CODE=... cargo run --example local
+//! Runs the same router on localhost: DATABASE_URL=... cargo run --example local
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let router = daybook_server::app(daybook_server::Config::from_env()?)?;

@@ -39,7 +39,6 @@ fun SignIn(m: MainViewModel) {
     var create by rememberSaveable { mutableStateOf(false) }
     var email by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
-    var code by rememberSaveable { mutableStateOf("") }
 
     var show by remember { mutableStateOf(false) }
 
@@ -67,12 +66,11 @@ fun SignIn(m: MainViewModel) {
         Spacer(Modifier.height(28.dp))
         field(email, "Email or username", KeyboardType.Email) { email = it }
         field(password, "Password", KeyboardType.Password) { password = it }
-        if (create) field(code, "Invite code", KeyboardType.Ascii) { code = it }
         if (m.authError.isNotEmpty()) T(m.authError, 13, 600, p.accent, modifier = Modifier.padding(bottom = 8.dp))
         Button(
-            onClick = { m.signIn(email, password, code, create) },
+            onClick = { m.signIn(email, password, create) },
             modifier = Modifier.fillMaxWidth(),
-            enabled = !m.busy && email.isNotBlank() && password.length >= 8 && (!create || code.isNotBlank()),
+            enabled = !m.busy && email.isNotBlank() && password.length >= 8,
         ) { T(if (m.busy) "Please wait…" else if (create) "Create account" else "Sign in", 15, 700, p.onAccent) }
         TextButton(onClick = { create = !create; m.authError = "" }) {
             T(if (create) "I already have an account" else "Create an account", 13)

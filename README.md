@@ -19,7 +19,7 @@ Release builds are signed with your debug key unless `DAYBOOK_KEYSTORE`, `DAYBOO
 and `DAYBOOK_KEY_ALIAS` are set.
 
 ## First run
-1. Create an account with an email, a password of 8 or more characters and the invite code.
+1. Create an account with an email, and a password of 8 or more characters.
 2. In Settings, pick a look: Activity, Journal or Cards.
 3. Turn on step counting, payment notifications and the phone calendar as you like.
 4. Add the home screen widget from Settings.
@@ -29,7 +29,7 @@ Documents need a Google Cloud OAuth client of type Android for `com.daybook.app`
 the Drive API enabled and the `drive.file` scope.
 
 ## Server
-`server/` is Rust (axum) on Vercel with Neon Postgres. Variables: `DATABASE_URL`, `SIGNUP_CODE`, `GROQ_API_KEY`,
+`server/` is Rust (axum) on Vercel with Neon Postgres. Variables: `DATABASE_URL`, `GROQ_API_KEY`,
 `GEMINI_API_KEY`, optional `DAILY_AI_LIMIT`. Test with `server/test.sh` (needs podman and jq); deploy with
 `cd server && vercel deploy --prod`.
 

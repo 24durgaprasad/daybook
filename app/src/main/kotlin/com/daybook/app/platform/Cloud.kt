@@ -51,7 +51,7 @@ object Cloud {
 
     private fun json(c: Context, path: String, value: JSONObject) = call(c, "POST", path, value.toString().toByteArray())
 
-    fun signIn(c: Context, email: String, password: String, code: String, create: Boolean) {
+    fun signIn(c: Context, email: String, password: String, create: Boolean) {
         val owner = email(c)
         val wanted = email.trim().lowercase()
         if (owner.isNotEmpty() && owner != wanted) {
@@ -59,7 +59,7 @@ object Cloud {
         }
         val reply = json(
             c, if (create) "/v1/signup" else "/v1/login",
-            JSONObject().put("email", wanted).put("password", password).put("code", code.trim()),
+            JSONObject().put("email", wanted).put("password", password),
         )
         Keys.set(c, TOKEN, JSONObject(reply!!).getString("token"))
         prefs(c).edit().putString("email", wanted).putBoolean("synced", false).apply()
