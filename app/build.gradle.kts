@@ -34,7 +34,10 @@ android {
     buildTypes {
         debug { applicationIdSuffix = ".test" }
         release {
-            isMinifyEnabled = false
+            // Drops the library code the app never calls.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName(if (System.getenv("DAYBOOK_KEYSTORE") != null) "release" else "debug")
         }
     }
