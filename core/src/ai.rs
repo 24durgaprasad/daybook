@@ -1,43 +1,10 @@
-//! Builds requests for Groq and Gemini and reads their replies. Kotlin does the networking.
+//! Reads the AI's reply. The server talks to the providers.
 
 use chrono::NaiveDateTime;
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::Value;
 
 use crate::parser::{category_of, Item};
-
-pub const GROQ_URL: &str = "https://api.groq.com/openai/v1/chat/completions";
-pub const GROQ_MODEL: &str = "openai/gpt-oss-120b";
-pub const GEMINI_URL: &str = "https://generativelanguage.googleapis.com/v1beta/interactions";
-pub const GEMINI_MODEL: &str = "gemini-4-hydrogen";
-
-fn instructions(now: NaiveDateTime) -> String {
-    format!(
-        "You file short personal notes. Now is {} ({}). Reply with JSON only, no markdown: \
-         {{\"items\":[{{\"kind\":\"expense|work|event|goal|walk|note\",\"title\":\"short title\",\
-         \"amount\":number or null,\"when\":\"YYYY-MM-DD HH:MM\" or null}}]}}. \
-         amount is rupees for expense, the target number for goal, kilometres for walk. \
-         when is only for events. Use kind note if nothing else fits. The note may mix languages; write titles in English.",
-        now.format("%Y-%m-%d %H:%M"),
-        now.format("%A"),
-    )
-}
-
-pub fn groq_body(text: &str, now: NaiveDateTime) -> String {
-    json!({
-        "model": GROQ_MODEL,
-        "temperature": 0,
-        "messages": [
-            {"role": "system", "content": instructions(now)},
-            {"role": "user", "content": text},
-        ],
-    })
-    .to_string()
-}
-
-pub fn gemini_body(text: &str, now: NaiveDateTime) -> String {
-    json!({ "model": GEMINI_MODEL, "input": format!("{}\n\nNote: {text}", instructions(now)) }).to_string()
-}
 
 /// Finds the model's JSON inside either provider's response envelope.
 pub fn reply_text(body: &str) -> Option<String> {
@@ -116,6 +83,7 @@ pub fn items(reply: &str) -> Option<Vec<Item>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn reads_both_envelopes() {

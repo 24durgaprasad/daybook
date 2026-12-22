@@ -10,10 +10,8 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** API keys, encrypted with a key that never leaves the phone's Keystore. */
+/** Secrets, encrypted with a key that never leaves the phone's Keystore. */
 object Keys {
-    const val GROQ = "groq"
-    const val GEMINI = "gemini"
     private const val ALIAS = "daybook.keys"
 
     private fun secret(): SecretKey {

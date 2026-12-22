@@ -31,13 +31,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.daybook.app.MainViewModel
 import com.daybook.app.Sheet
 
 private val tabs get() = listOf(Icons.House to "Today", Icons.Wallet to "Money", Icons.Calendar to "Plan", Icons.Target to "Goals")
 
 @Composable
-fun Root(m: MainViewModel) {
+fun Root(m: MainViewModel, unlock: () -> Unit) {
     val dark = when (m.theme) {
         "dark" -> true
         "light" -> false
@@ -51,23 +53,47 @@ fun Root(m: MainViewModel) {
     }
     DaybookTheme(dark) {
         val p = LocalPalette.current
-        Box(Modifier.fillMaxSize().background(p.bg)) {
+        if (!m.signedIn) SignIn(m)
+        else Box(Modifier.fillMaxSize().background(p.bg)) {
             key(m.tab, dark) {
                 Column(
                     Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState())
                         .padding(start = 18.dp, end = 18.dp, bottom = 190.dp)
                 ) {
                     when (m.tab) {
-                        0 -> if (dark) ActivityToday(m) else JournalToday(m)
-                        1 -> if (dark) ActivityMoney(m) else JournalMoney(m)
-                        2 -> if (dark) ActivityPlan(m) else JournalPlan(m)
-                        else -> if (dark) ActivityGoals(m) else JournalGoals(m)
+                        0 -> JournalToday(m)
+                        1 -> JournalMoney(m)
+                        2 -> JournalPlan(m)
+                        else -> JournalGoals(m)
                     }
                 }
             }
-            Box(Modifier.align(Alignment.BottomCenter)) { if (dark) ActivityDock(m) else JournalDock(m) }
+            Box(Modifier.align(Alignment.BottomCenter)) { JournalDock(m) }
         }
-        Sheets(m)
+        if (m.signedIn) Sheets(m)
+        Conflict(m)
+        if (m.locked) LockScreen(unlock)
+    }
+}
+
+/** A full-screen window above everything, including open sheets. */
+@Composable
+private fun LockScreen(unlock: () -> Unit) {
+    val p = LocalPalette.current
+    Dialog(
+        onDismissRequest = {},
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false, dismissOnBackPress = false,
+            dismissOnClickOutside = false, decorFitsSystemWindows = false,
+        ),
+    ) {
+        Column(Modifier.fillMaxSize().background(p.bg), Arrangement.Center, Alignment.CenterHorizontally) {
+            T("Daybook is locked", 24, 700, family = p.heading)
+            Spacer(Modifier.height(20.dp))
+            Box(Modifier.clip(CircleShape).background(p.accent).clickable(onClick = unlock).padding(28.dp, 14.dp)) {
+                T("Unlock", 15, 700, p.onAccent)
+            }
+        }
     }
 }
 
@@ -79,26 +105,13 @@ private fun TabRow(m: MainViewModel, modifier: Modifier) {
             val on = m.tab == i
             val color = if (on) p.accent else p.sub
             Column(
-                Modifier.clip(RoundedCornerShape(28.dp)).background(if (on && p.dark) p.line else Color.Transparent)
-                    .clickable { m.tab = i }.padding(horizontal = 18.dp, vertical = 8.dp),
+                Modifier.clip(RoundedCornerShape(28.dp)).clickable { m.tab = i }.padding(horizontal = 18.dp, vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Icon(icon, name, Modifier.size(22.dp), color)
                 T(name, 10, 600, color)
             }
         }
-    }
-}
-
-@Composable
-private fun ActivityDock(m: MainViewModel) {
-    val p = LocalPalette.current
-    Column(Modifier.navigationBarsPadding().padding(14.dp), horizontalAlignment = Alignment.End) {
-        Box(Modifier.size(62.dp).clip(CircleShape).background(p.accent).clickable { m.sheet = Sheet.Capture }, Alignment.Center) {
-            Icon(Icons.Mic, "Capture", Modifier.size(26.dp), p.onAccent)
-        }
-        Spacer(Modifier.height(12.dp))
-        TabRow(m, Modifier.fillMaxWidth().clip(RoundedCornerShape(34.dp)).background(p.card).padding(6.dp))
     }
 }
 

@@ -50,13 +50,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.daybook.app.MainViewModel
 import com.daybook.app.Sheet
 import com.daybook.app.clock
 import com.daybook.app.flag
-import com.daybook.app.platform.Keys
+import com.daybook.app.platform.Cloud
+import com.daybook.app.platform.online
 import com.daybook.app.platform.Steps
 import com.daybook.app.platform.Voice
 import kotlinx.coroutines.delay
@@ -90,12 +90,11 @@ private fun Title(text: String) {
 }
 
 @Composable
-private fun Field(value: String, label: String, number: Boolean = false, secret: Boolean = false, lines: Int = 1, onChange: (String) -> Unit) {
+private fun Field(value: String, label: String, number: Boolean = false, lines: Int = 1, onChange: (String) -> Unit) {
     OutlinedTextField(
         value, onChange, Modifier.fillMaxWidth().padding(bottom = 10.dp), label = { T(label, 12, color = LocalPalette.current.sub) },
         singleLine = lines == 1, minLines = lines,
         keyboardOptions = if (number) KeyboardOptions(keyboardType = KeyboardType.Decimal) else KeyboardOptions.Default,
-        visualTransformation = if (secret) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
     )
 }
 
@@ -126,14 +125,14 @@ private fun Capture(m: MainViewModel) {
                     m.sheet = null
                 }
             }
-            Keys.get(context, Keys.GROQ) != null -> runCatching { voice.record() }
+            context.online() -> runCatching { voice.record() }
                 .onSuccess { levels.clear(); recording = true }
                 .onFailure { Toast.makeText(context, "Could not start the microphone", Toast.LENGTH_SHORT).show() }
             voice.onDeviceAvailable -> {
                 listening = true
                 voice.listen({ text = (text + " " + it).trim() }) { listening = false }
             }
-            else -> Toast.makeText(context, "Add a Groq key in Settings to use voice", Toast.LENGTH_LONG).show()
+            else -> Toast.makeText(context, "Voice needs an internet connection", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -197,7 +196,7 @@ private fun Edit(m: MainViewModel, e: Entry) {
         }
     }
     Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        TextButton(onClick = { m.core.deleteEntry(e.id); m.sheet = null; m.changed() }) { T("Delete", 14, 700, LocalPalette.current.second.takeIf { LocalPalette.current.dark } ?: LocalPalette.current.accent) }
+        TextButton(onClick = { m.core.deleteEntry(e.id, clock()); m.sheet = null; m.changed() }) { T("Delete", 14, 700, LocalPalette.current.accent) }
         Spacer(Modifier.weight(1f))
         Button(onClick = {
             val value = amount.toDoubleOrNull()
@@ -257,29 +256,27 @@ private fun SettingsSheet(m: MainViewModel) {
 
     Title("Settings")
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf("system" to "Follow phone", "light" to "Journal", "dark" to "Activity").forEach { (value, label) ->
+        listOf("system" to "Follow phone", "light" to "Light", "dark" to "Dark").forEach { (value, label) ->
             FilterChip(m.theme == value, { m.chooseTheme(value) }, { T(label, 12) })
         }
     }
 
-    Section("AI keys")
-    T("Encrypted on this phone. Only used for notes the offline rules cannot read.", 12, color = p.sub)
-    var groq by remember { mutableStateOf("") }
-    var gemini by remember { mutableStateOf("") }
-    var saved by remember { mutableStateOf(0) }
-    val hasGroq = remember(saved) { Keys.get(context, Keys.GROQ) != null }
-    val hasGemini = remember(saved) { Keys.get(context, Keys.GEMINI) != null }
-    Field(groq, if (hasGroq) "Groq key saved · paste to replace" else "Groq key", secret = true) { groq = it }
-    Field(gemini, if (hasGemini) "Gemini key saved · paste to replace" else "Gemini key", secret = true) { gemini = it }
+    Section("Privacy")
+    var lock by remember { mutableStateOf(core.setting("app_lock") != "0") }
+    Toggle("App lock", "Fingerprint or phone PIN when you open Daybook", lock) {
+        core.setSetting("app_lock", if (it) "1" else "0")
+        lock = it
+    }
+
+    Section("Account")
+    T(Cloud.email(context), 15, 600)
+    T("Your journal is backed up to your account after each change.", 12, color = p.sub)
+    var confirmDelete by remember { mutableStateOf(false) }
     Row {
-        Button(enabled = groq.isNotBlank() || gemini.isNotBlank(), onClick = {
-            if (groq.isNotBlank()) Keys.set(context, Keys.GROQ, groq)
-            if (gemini.isNotBlank()) Keys.set(context, Keys.GEMINI, gemini)
-            groq = ""; gemini = ""; saved++
-            toast("Keys saved")
-            m.processPending()
-        }) { T("Save keys", 13, 700, p.onAccent) }
-        TextButton(onClick = { Keys.set(context, Keys.GROQ, ""); Keys.set(context, Keys.GEMINI, ""); saved++ }) { T("Remove keys", 13) }
+        TextButton(onClick = { m.signOut() }) { T("Sign out", 13, 700) }
+        TextButton(onClick = { if (confirmDelete) m.deleteAccount() else confirmDelete = true }) {
+            T(if (confirmDelete) "Tap again to delete for good" else "Delete account", 13, color = p.accent)
+        }
     }
 
     Section("Automatic tracking")
@@ -331,7 +328,7 @@ private fun SettingsSheet(m: MainViewModel) {
     }) { T("Save limits", 13, 700, p.onAccent) }
 
     Section("Backup")
-    T("Your data lives only on this phone. API keys are never included.", 12, color = p.sub)
+    T("A file copy you keep yourself.", 12, color = p.sub)
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         uri ?: return@rememberLauncherForActivityResult
         runCatching { context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(core.exportJson().toByteArray()) } }

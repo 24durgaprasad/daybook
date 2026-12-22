@@ -11,18 +11,18 @@ import com.daybook.app.flag
 class PaymentListener : NotificationListenerService() {
     private val apps = setOf(
         "com.google.android.apps.nbu.paisa.user", "com.phonepe.app", "net.one97.paytm", "in.org.npci.upiapp",
-        "com.google.android.apps.messaging", "com.android.mms", "com.oneplus.mms",
     )
+    private val messaging = setOf("com.google.android.apps.messaging", "com.android.mms", "com.oneplus.mms")
 
     override fun onNotificationPosted(n: StatusBarNotification) {
         val name = n.packageName
-        if (name == packageName || (name !in apps && "bank" !in name.lowercase())) return
+        if (name == packageName || (name !in apps && name !in messaging && "bank" !in name.lowercase())) return
         if (!flag("payments_on")) return
         val extras = n.notification.extras
         val text = listOfNotNull(
             extras.getCharSequence(Notification.EXTRA_TITLE),
             extras.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: extras.getCharSequence(Notification.EXTRA_TEXT),
         ).joinToString(". ")
-        core.payment(text, clock())
+        core.payment(text, name in messaging, clock())
     }
 }

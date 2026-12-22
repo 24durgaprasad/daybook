@@ -112,18 +112,6 @@ pub struct Captured {
     pub needs_ai: bool,
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
-pub struct AiRequest {
-    pub url: String,
-    pub body: String,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, uniffi::Enum)]
-pub enum Provider {
-    Groq,
-    Gemini,
-}
-
 #[derive(Serialize, Deserialize)]
 struct Backup {
     version: u32,
@@ -236,27 +224,6 @@ impl Daybook {
         Ok(self.try_rules(&db, note_id, &text, "voice", Clock { now: at, ..clock })?)
     }
 
-    /// Whether a note may be sent to a provider. Money stays away from Gemini.
-    pub fn allowed(&self, provider: Provider, text: String) -> bool {
-        if provider == Provider::Groq {
-            return true;
-        }
-        let t = text.to_lowercase();
-        !(t.chars().any(|c| c.is_ascii_digit())
-            || ["₹", "rupee", "spent", "paid", "salary", "bank", "loan", "emi", "money"].iter().any(|w| t.contains(w)))
-    }
-
-    pub fn ai_request(&self, provider: Provider, note_id: i64, clock: Clock) -> Result<AiRequest> {
-        let db = self.db.lock().unwrap();
-        let (text, at): (String, i64) =
-            db.query_row("SELECT text,at FROM note WHERE id=?1", [note_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
-        let local = Clock { now: at, ..clock }.local();
-        Ok(match provider {
-            Provider::Groq => AiRequest { url: ai::GROQ_URL.into(), body: ai::groq_body(&text, local) },
-            Provider::Gemini => AiRequest { url: ai::GEMINI_URL.into(), body: ai::gemini_body(&text, local) },
-        })
-    }
-
     /// Files the AI's answer. Returns false if the response could not be read.
     pub fn ai_response(&self, note_id: i64, body: String, clock: Clock) -> Result<bool> {
         let Some(items) = ai::reply_text(&body).and_then(|t| ai::items(&t)) else { return Ok(false) };
@@ -307,8 +274,8 @@ impl Daybook {
     }
 
     /// Records money going out from a bank or UPI notification. Returns the amount if new.
-    pub fn payment(&self, text: String, clock: Clock) -> Result<Option<i64>> {
-        let Some((paise, who)) = parser::parse_payment(&text) else { return Ok(None) };
+    pub fn payment(&self, text: String, sms: bool, clock: Clock) -> Result<Option<i64>> {
+        let Some((paise, who)) = parser::parse_payment(&text, sms) else { return Ok(None) };
         let db = self.db.lock().unwrap();
         // Banks and UPI apps often both notify about one payment.
         let seen: i64 = db.query_row(
@@ -334,9 +301,28 @@ impl Daybook {
         Ok(())
     }
 
-    pub fn delete_entry(&self, id: i64) -> Result<()> {
-        self.db.lock().unwrap().execute("DELETE FROM entry WHERE id=?1", [id])?;
+    pub fn delete_entry(&self, id: i64, clock: Clock) -> Result<()> {
+        let mut db = self.db.lock().unwrap();
+        let tx = db.transaction()?;
+        let walk: Option<(i64, i64)> = tx
+            .query_row("SELECT amount,at FROM entry WHERE id=?1 AND kind='walk'", [id], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()?;
+        if let Some((metres, at)) = walk {
+            tx.execute("UPDATE walk SET extra_m=MAX(extra_m-?2,0) WHERE day=?1", params![clock.day(at), metres])?;
+        }
+        tx.execute("DELETE FROM entry WHERE id=?1", [id])?;
+        tx.commit()?;
         Ok(())
+    }
+
+    /// True on a fresh install, when a cloud backup can be restored without asking.
+    pub fn is_empty(&self) -> Result<bool> {
+        let n: i64 = self.db.lock().unwrap().query_row(
+            "SELECT (SELECT COUNT(*) FROM note)+(SELECT COUNT(*) FROM entry)+(SELECT COUNT(*) FROM walk)",
+            [],
+            |r| r.get(0),
+        )?;
+        Ok(n == 0)
     }
 
     pub fn delete_note(&self, id: i64) -> Result<()> {
@@ -570,8 +556,8 @@ mod tests {
     #[test]
     fn duplicate_payment_notifications_count_once() {
         let b = book();
-        assert!(b.payment("Rs 250 debited to SWIGGY".into(), CLOCK).unwrap().is_some());
-        assert!(b.payment("You paid ₹250 to Swiggy".into(), CLOCK).unwrap().is_none());
+        assert!(b.payment("Rs 250 debited to SWIGGY".into(), false, CLOCK).unwrap().is_some());
+        assert!(b.payment("You paid ₹250 to Swiggy".into(), false, CLOCK).unwrap().is_none());
         assert_eq!(b.snapshot(CLOCK).unwrap().spent_today, 25000);
     }
 
@@ -587,9 +573,12 @@ mod tests {
     }
 
     #[test]
-    fn money_is_not_sent_to_gemini() {
+    fn deleting_a_walk_removes_its_distance() {
         let b = book();
-        assert!(!b.allowed(Provider::Gemini, "spent 40".into()));
-        assert!(b.allowed(Provider::Gemini, "the client call went long".into()));
+        b.capture("walked 4 km".into(), "typed".into(), CLOCK).unwrap();
+        let id = b.snapshot(CLOCK).unwrap().timeline[0].id;
+        assert!(!b.is_empty().unwrap());
+        b.delete_entry(id, CLOCK).unwrap();
+        assert_eq!(b.snapshot(CLOCK).unwrap().walk_m, 0);
     }
 }

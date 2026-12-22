@@ -11,7 +11,6 @@ import androidx.compose.ui.unit.dp
 import com.daybook.app.MainViewModel
 import com.daybook.app.Sheet
 import com.daybook.app.flag
-import com.daybook.app.platform.Keys
 
 /** Lists the features that are still off, so nothing looks broken without explanation. */
 @Composable
@@ -19,7 +18,6 @@ fun Setup(m: MainViewModel) {
     val context = LocalContext.current
     m.sheet // Re-check after the settings sheet closes.
     val missing = listOfNotNull(
-        ("Voice and smart notes" to "Add your Groq key").takeIf { Keys.get(context, Keys.GROQ) == null },
         ("Walk tracking" to "Turn on Count steps").takeIf { !context.flag("steps_on") },
         ("Automatic spending" to "Turn on Read payment notifications").takeIf { !context.flag("payments_on") },
     )

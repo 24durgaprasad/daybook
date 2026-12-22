@@ -17,6 +17,7 @@ android {
         versionCode = 1
         versionName = "1.0.0"
         ndk { abiFilters += abis }
+        buildConfigField("String", "API", "\"${findProperty("daybookApi") ?: "https://daybook-server.vercel.app"}\"")
     }
     signingConfigs {
         // Release signing comes from the environment; without it the debug key is used.
@@ -31,12 +32,13 @@ android {
         }
     }
     buildTypes {
+        debug { applicationIdSuffix = ".test" }
         release {
             isMinifyEnabled = false
             signingConfig = signingConfigs.getByName(if (System.getenv("DAYBOOK_KEYSTORE") != null) "release" else "debug")
         }
     }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
 }
 
 val rootDir = rootProject.projectDir

@@ -66,6 +66,20 @@ private fun Leader(name: String, value: String, onClick: (() -> Unit)? = null) {
 }
 
 @Composable
+fun Pending(m: MainViewModel) {
+    if (m.data.pending.isEmpty()) return
+    Section("Needs review")
+    Panel {
+        m.data.pending.forEach { n ->
+            Column(Modifier.fillMaxWidth().clickable { m.sheet = Sheet.Review(n) }.padding(vertical = 8.dp)) {
+                T(n.text.ifEmpty { "Voice note waiting to be transcribed" }, 15, 600, lines = 2)
+                T(if (n.status == "new") "Waiting for AI · tap to file by hand" else "Tap to file", 12, color = LocalPalette.current.sub)
+            }
+        }
+    }
+}
+
+@Composable
 fun JournalToday(m: MainViewModel) {
     val p = LocalPalette.current
     val s = m.data

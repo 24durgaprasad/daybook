@@ -241,8 +241,12 @@ pub fn parse_clause(text: &str, now: NaiveDateTime) -> Option<Item> {
 }
 
 /// Reads a bank or UPI notification. Only money going out is recorded.
-pub fn parse_payment(text: &str) -> Option<(i64, String)> {
+pub fn parse_payment(text: &str, sms: bool) -> Option<(i64, String)> {
     let lower = text.to_lowercase();
+    // Friends send texts too. Only a message that names an account or card counts as a bank's.
+    if sms && !re!(r"(?i)\b(a/c|acct?|account|card|upi ref|upi:)").is_match(text) {
+        return None;
+    }
     let out = ["debited", "paid", "sent", "spent", "withdrawn", "payment of"].iter().any(|w| lower.contains(w));
     let skip = ["credited to your", "received", "refund", "otp", "request", "due", "failed", "declined", "cashback", "offer", "will be"]
         .iter()
@@ -319,9 +323,11 @@ mod tests {
 
     #[test]
     fn payments() {
-        assert_eq!(parse_payment("Rs.250.00 debited from A/c XX12 to SWIGGY on 22-12"), Some((25000, "SWIGGY".into())));
-        assert_eq!(parse_payment("You paid ₹40 to Ravi Stores"), Some((4000, "Ravi Stores".into())));
-        assert_eq!(parse_payment("₹500 received from Anil"), None);
-        assert_eq!(parse_payment("OTP for payment of Rs 900 is 1234"), None);
+        let bank = "Rs.250.00 debited from A/c XX12 to SWIGGY on 22-12";
+        assert_eq!(parse_payment(bank, true), Some((25000, "SWIGGY".into())));
+        assert_eq!(parse_payment("You paid ₹40 to Ravi Stores", false), Some((4000, "Ravi Stores".into())));
+        assert_eq!(parse_payment("₹500 received from Anil", false), None);
+        assert_eq!(parse_payment("OTP for payment of Rs 900 is 1234", false), None);
+        assert_eq!(parse_payment("Anil. I paid Rs 500 for the tickets", true), None);
     }
 }

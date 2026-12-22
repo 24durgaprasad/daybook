@@ -63,10 +63,10 @@ fun T(
 @Composable
 fun Panel(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, pad: Dp = 16.dp, content: @Composable ColumnScope.() -> Unit) {
     val p = LocalPalette.current
-    val shape = RoundedCornerShape(if (p.dark) 24.dp else 18.dp)
+    val shape = RoundedCornerShape(18.dp)
     Column(
         modifier.fillMaxWidth().clip(shape).background(p.card)
-            .then(if (p.dark) Modifier else Modifier.border(1.dp, p.line, shape))
+            .border(1.dp, p.line, shape)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(pad),
         content = content,
@@ -78,21 +78,21 @@ fun Header(over: String, title: String, icon: ImageVector, label: String, action
     val p = LocalPalette.current
     Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 16.dp), verticalAlignment = Alignment.Bottom) {
         Column(Modifier.weight(1f)) {
-            T(over.uppercase(), 12, 700, if (p.dark) p.sub else p.accent)
-            T(title, if (p.dark) 36 else 40, if (p.dark) 800 else 600, family = p.heading)
+            T(over.uppercase(), 12, 700, p.accent)
+            T(title, 40, 600, family = p.heading)
         }
         Box(
-            Modifier.size(44.dp).clip(CircleShape).background(if (p.dark) p.card else p.bg)
+            Modifier.size(44.dp).clip(CircleShape).background(p.bg)
                 .border(1.dp, p.line, CircleShape).clickable(onClick = action),
             contentAlignment = Alignment.Center,
-        ) { Icon(icon, label, Modifier.size(20.dp), if (p.dark) p.accent else p.text) }
+        ) { Icon(icon, label, Modifier.size(20.dp), p.text) }
     }
 }
 
 @Composable
 fun Section(title: String) {
     val p = LocalPalette.current
-    T(title, 19, if (p.dark) 700 else 600, family = p.heading, modifier = Modifier.padding(start = 4.dp, top = 20.dp, bottom = 10.dp))
+    T(title, 19, 600, family = p.heading, modifier = Modifier.padding(start = 4.dp, top = 20.dp, bottom = 10.dp))
 }
 
 @Composable
@@ -146,20 +146,6 @@ fun EntryRow(e: Entry, subtitle: String, onClick: () -> Unit) {
         }
         Spacer(Modifier.width(8.dp))
         T(detail(e), 14, 600)
-    }
-}
-
-@Composable
-fun Rings(values: List<Pair<Float, Color>>, size: Dp, stroke: Dp) {
-    Canvas(Modifier.size(size)) {
-        val w = stroke.toPx()
-        values.forEachIndexed { i, (fraction, color) ->
-            val inset = w / 2 + i * (w + 3.dp.toPx())
-            val box = Size(this.size.width - inset * 2, this.size.height - inset * 2)
-            val style = Stroke(w, cap = StrokeCap.Round)
-            drawArc(color.copy(alpha = .18f), 0f, 360f, false, Offset(inset, inset), box, style = style)
-            if (fraction > 0f) drawArc(color, -90f, 360f * fraction.coerceAtMost(1f), false, Offset(inset, inset), box, style = style)
-        }
     }
 }
 

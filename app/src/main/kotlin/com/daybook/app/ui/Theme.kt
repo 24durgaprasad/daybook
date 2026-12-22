@@ -40,23 +40,22 @@ data class Palette(
     val heading: FontFamily,
 )
 
-/** Dark mode is the "Activity" design. */
-val Activity = Palette(
-    true, Color(0xFF000000), Color(0xFF1A1A1D), Color.White, Color(0xFF98989F), Color(0xFF2C2C2E),
-    Color(0xFFA6F03C), Color.Black, Color(0xFFFA114F), Color(0xFF00D9FF), Color(0xFFFF9F0A), Inter,
-)
-
-/** Light mode is the "Journal" design. */
-val Journal = Palette(
+val Day = Palette(
     false, Color(0xFFF6F1E9), Color(0xFFFFFDF9), Color(0xFF2A241D), Color(0xFF8A7C68), Color(0xFFE6DDCF),
     Color(0xFFC2562F), Color.White, Color(0xFF3D6B52), Color(0xFF5B5387), Color(0xFFB7791F), Fraunces,
 )
 
-val LocalPalette = staticCompositionLocalOf { Journal }
+/** The same journal by lamplight. */
+val Night = Palette(
+    true, Color(0xFF17130F), Color(0xFF221C16), Color(0xFFF1E9DC), Color(0xFFA89A85), Color(0xFF3A3128),
+    Color(0xFFE5794F), Color(0xFF1B120C), Color(0xFF7FB295), Color(0xFFA79DDB), Color(0xFFD9A441), Fraunces,
+)
+
+val LocalPalette = staticCompositionLocalOf { Day }
 
 @Composable
 fun DaybookTheme(dark: Boolean, content: @Composable () -> Unit) {
-    val p = if (dark) Activity else Journal
+    val p = if (dark) Night else Day
     val scheme = (if (dark) darkColorScheme() else lightColorScheme()).copy(
         primary = p.accent, onPrimary = p.onAccent, background = p.bg, onBackground = p.text,
         surface = p.card, onSurface = p.text, onSurfaceVariant = p.sub, outline = p.line,
