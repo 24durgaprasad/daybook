@@ -7,3 +7,7 @@ local.properties
 .env
 *.jks
 *.keystore
+target/
+.vercel/
+.env*
+client_secret*.json

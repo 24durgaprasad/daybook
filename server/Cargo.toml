@@ -1,0 +1,28 @@
+[package]
+name = "daybook_server"
+version = "1.0.0"
+edition = "2021"
+
+# Built on its own by Vercel, so it is not part of the app's workspace.
+[workspace]
+
+[dependencies]
+argon2 = "0.5"
+axum = "0.8"
+base64 = "0.22"
+rand = "0.8"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "multipart"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "net"] }
+tower = "0.5"
+vercel_runtime = { version = "2.4", features = ["axum"] }
+
+[dev-dependencies]
+http-body-util = "0.1"
+
+[[bin]]
+name = "axum"
+path = "api/axum.rs"
