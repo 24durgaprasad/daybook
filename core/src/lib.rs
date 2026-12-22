@@ -1,6 +1,7 @@
 //! Daybook core: everything that decides what a note means and what is stored.
 
 mod ai;
+mod life;
 mod parser;
 
 use std::sync::Mutex;
@@ -49,7 +50,7 @@ impl Clock {
 pub struct Entry {
     pub id: i64,
     pub note_id: i64,
-    /// expense, work, event, goal or note
+    /// expense, work, event, goal, task or note
     pub kind: String,
     pub title: String,
     pub amount: i64,
@@ -103,6 +104,10 @@ pub struct Snapshot {
     pub work: Vec<Entry>,
     pub goals: Vec<Entry>,
     pub pending: Vec<Note>,
+    /// Open tasks, plus the ones added today.
+    pub tasks: Vec<Entry>,
+    /// Loose thoughts waiting to be sorted.
+    pub inbox: Vec<Entry>,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -119,6 +124,14 @@ struct Backup {
     entries: Vec<Entry>,
     walks: Vec<(i64, i64, i64)>,
     settings: Vec<(String, String)>,
+    #[serde(default)]
+    habits: Vec<(i64, String, Option<i64>)>,
+    #[serde(default)]
+    habit_days: Vec<(i64, i64)>,
+    #[serde(default)]
+    subscriptions: Vec<life::Subscription>,
+    #[serde(default)]
+    documents: Vec<life::Document>,
 }
 
 const SCHEMA: &str = "
@@ -192,6 +205,7 @@ impl Daybook {
     pub fn open(path: String) -> Result<Self> {
         let db = Connection::open(path)?;
         db.execute_batch(SCHEMA)?;
+        db.execute_batch(life::SCHEMA)?;
         Ok(Daybook { db: Mutex::new(db) })
     }
 
@@ -318,7 +332,9 @@ impl Daybook {
     /// True on a fresh install, when a cloud backup can be restored without asking.
     pub fn is_empty(&self) -> Result<bool> {
         let n: i64 = self.db.lock().unwrap().query_row(
-            "SELECT (SELECT COUNT(*) FROM note)+(SELECT COUNT(*) FROM entry)+(SELECT COUNT(*) FROM walk)",
+            "SELECT (SELECT COUNT(*) FROM note)+(SELECT COUNT(*) FROM entry)+(SELECT COUNT(*) FROM walk)
+             +(SELECT COUNT(*) FROM habit)+(SELECT COUNT(*) FROM subscription)+(SELECT COUNT(*) FROM document)
+             +(SELECT COUNT(*) FROM setting WHERE key LIKE 'profile_%' AND value!='')",
             [],
             |r| r.get(0),
         )?;
@@ -420,7 +436,8 @@ impl Daybook {
 
         let (tasks_done, tasks_total): (u32, u32) = db.query_row(
             "SELECT COALESCE(SUM(kind='work' OR done),0), COUNT(*) FROM entry
-             WHERE (kind='work' AND at>=?1 AND at<?2) OR (kind='event' AND due>=?1 AND due<?2)",
+             WHERE (kind='work' AND at>=?1 AND at<?2) OR (kind='event' AND due>=?1 AND due<?2)
+               OR (kind='task' AND (done=0 OR at>=?1))",
             [start, start + 86_400],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
@@ -446,9 +463,11 @@ impl Daybook {
             timeline: entries(&db, "WHERE at>=?1 AND kind!='goal' ORDER BY at", [start])?,
             upcoming: entries(&db, "WHERE kind='event' AND done=0 AND due>=?1 ORDER BY due LIMIT 50", [start])?,
             expenses: entries(&db, "WHERE kind='expense' AND at>=?1 ORDER BY at DESC", [month_start])?,
-            work: entries(&db, "WHERE kind IN ('work','note') ORDER BY at DESC LIMIT 100", [])?,
+            work: entries(&db, "WHERE kind='work' ORDER BY at DESC LIMIT 100", [])?,
             goals: entries(&db, "WHERE kind='goal' ORDER BY at", [])?,
             pending,
+            tasks: entries(&db, "WHERE kind='task' AND (done=0 OR at>=?1) ORDER BY done, at DESC", [start])?,
+            inbox: entries(&db, "WHERE kind='note' ORDER BY at DESC LIMIT 100", [])?,
         })
     }
 
@@ -464,6 +483,17 @@ impl Daybook {
             entries: entries(&db, "", [])?,
             walks: w.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?,
             settings: s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?,
+            habits: db
+                .prepare("SELECT id,name,remind_minute FROM habit")?
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                .collect::<rusqlite::Result<_>>()?,
+            habit_days: db
+                .prepare("SELECT habit_id,day FROM habit_day ORDER BY habit_id,day")?
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<rusqlite::Result<_>>()?,
+            // Fixed clock: values that depend on today are recalculated on reading.
+            subscriptions: life::subscriptions(&db, Clock { now: 0, offset: 0 })?,
+            documents: life::documents(&db)?,
         };
         Ok(serde_json::to_string_pretty(&backup)?)
     }
@@ -473,7 +503,7 @@ impl Daybook {
         let b: Backup = serde_json::from_str(&json)?;
         let mut db = self.db.lock().unwrap();
         let tx = db.transaction()?;
-        tx.execute_batch("DELETE FROM note; DELETE FROM entry; DELETE FROM walk; DELETE FROM setting;")?;
+        tx.execute_batch("DELETE FROM note; DELETE FROM entry; DELETE FROM walk; DELETE FROM setting; DELETE FROM habit; DELETE FROM habit_day; DELETE FROM subscription; DELETE FROM document;")?;
         for n in b.notes {
             tx.execute(
                 "INSERT INTO note(id,text,audio,at,source,status) VALUES(?1,?2,?3,?4,?5,?6)",
@@ -491,6 +521,24 @@ impl Daybook {
         }
         for (k, v) in b.settings {
             tx.execute("INSERT INTO setting(key,value) VALUES(?1,?2)", params![k, v])?;
+        }
+        for (id, name, remind) in b.habits {
+            tx.execute("INSERT INTO habit(id,name,remind_minute) VALUES(?1,?2,?3)", params![id, name, remind])?;
+        }
+        for (habit, day) in b.habit_days {
+            tx.execute("INSERT INTO habit_day(habit_id,day) VALUES(?1,?2)", [habit, day])?;
+        }
+        for s in b.subscriptions {
+            tx.execute(
+                "INSERT INTO subscription(id,name,amount,cycle,next_due,anchor,remind_days) VALUES(?1,?2,?3,?4,?5,?6,?7)",
+                params![s.id, s.name, s.amount, s.cycle, s.next_due, s.anchor, s.remind_days],
+            )?;
+        }
+        for d in b.documents {
+            tx.execute(
+                "INSERT INTO document(id,name,mime,size,added,drive_id,path,entry_id) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
+                params![d.id, d.name, d.mime, d.size, d.added, d.drive_id, d.path, d.entry_id],
+            )?;
         }
         tx.commit()?;
         Ok(())

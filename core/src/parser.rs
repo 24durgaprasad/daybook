@@ -179,7 +179,7 @@ pub fn parse_clause(text: &str, now: NaiveDateTime) -> Option<Item> {
     let spent = SPENT.get_or_init(|| {
         [
             // "spent 120 on tea"
-            Regex::new(&format!(r"(?i)^(?:i\s+)?(?:spent|paid|gave)\s+{money}(?:\s+(?:on|for|to)\s+(.+))?$")).unwrap(),
+            Regex::new(&format!(r"(?i)^(?:i\s+)?(?:spent|spend|paid|gave)\s+{money}(?:\s+(?:on|for|to)\s+(.+))?$")).unwrap(),
             // "bought shoes for 900"
             Regex::new(&format!(r"(?i)^(?:i\s+)?(?:bought|paid for|got)\s+(.+?)\s+(?:for|at)\s+{money}$")).unwrap(),
             // "₹90 auto"
@@ -202,6 +202,10 @@ pub fn parse_clause(text: &str, now: NaiveDateTime) -> Option<Item> {
     if let Some(c) = spent[2].captures(t) {
         return Some(expense(&c[1], &c[2]));
     }
+    // "had tea for 20"
+    if let Some(c) = re!(r"(?i)^(?:i\s+)?(?:had|ate|drank|took)\s+(.+?)\s+(?:for|of|at)\s+(?:₹|rs\.?)?\s*(\d[\d,]*)\s*(?:rupees|rs|bucks|/-)?$").captures(t) {
+        return Some(expense(&c[2], &c[1]));
+    }
     // "lunch 130": only for words we know are things people pay for.
     if let Some(c) = re!(r"(?i)^([a-z ]{2,30}?)\s+(?:₹|rs\.?)?\s*(\d[\d,]*)$").captures(t) {
         if category_of(&c[1]) != "other" {
@@ -209,10 +213,6 @@ pub fn parse_clause(text: &str, now: NaiveDateTime) -> Option<Item> {
         }
     }
 
-    // "had tea for 20", "20 rupees for tea", "20 tea"
-    if let Some(c) = re!(r"(?i)^(?:i\s+)?(?:had|ate|drank|took)\s+(.+?)\s+(?:for|of|at)\s+(?:₹|rs\.?)?\s*(\d[\d,]*)\s*(?:rupees|rs|bucks|/-)?$").captures(t) {
-        return Some(expense(&c[2], &c[1]));
-    }
     if let Some(c) = re!(r"(?i)^(\d[\d,]*)\s*(?:rupees|rs\.?|₹|bucks|/-)\s+(?:on\s+|for\s+)?(.+)$").captures(t) {
         return Some(expense(&c[1], &c[2]));
     }
@@ -220,6 +220,16 @@ pub fn parse_clause(text: &str, now: NaiveDateTime) -> Option<Item> {
         if category_of(&c[2]) != "other" {
             return Some(expense(&c[1], &c[2]));
         }
+    }
+
+    if let Some(c) = re!(r"(?i)^(?:(?:todo|to-do|task)\s*[:\-]\s*|(?:i\s+)?(?:need|have)\s+to\s+)(.+)$").captures(t) {
+        let (due, rest) = when(&c[1], now);
+        let mut i = Item::new(if due.is_some() { "event" } else { "task" }, capitalise(&rest));
+        i.due = due;
+        return Some(i);
+    }
+    if let Some(c) = re!(r"(?i)^(?:idea|note|thought)\s*[:\-]\s*(.+)$").captures(t) {
+        return Some(Item::new("note", capitalise(&c[1])));
     }
 
     if let Some(c) = re!(r"(?i)^work\s*[:\-]\s*(.+)$").captures(t) {
@@ -292,10 +302,19 @@ mod tests {
 
     #[test]
     fn everyday_phrasings() {
-        for (s, paise) in [("had tea for 20", 2000), ("20 rupees for tea", 2000), ("150 petrol", 15000)] {
+        for (s, paise) in [("had tea for 20", 2000), ("Spend 200 rupees on auto.", 20000), ("had lunch for 90", 9000), ("20 rupees for tea", 2000), ("150 petrol", 15000)] {
             let i = one(s);
             assert_eq!((i.kind, i.amount), ("expense", paise), "{s}");
+            assert!(!i.title.to_lowercase().starts_with("had"), "{s}: {}", i.title);
         }
+    }
+
+    #[test]
+    fn brain_dump() {
+        assert_eq!(one("todo: renew passport").kind, "task");
+        assert_eq!(one("I need to call mom").title, "Call mom");
+        assert_eq!(one("need to pay rent tomorrow").kind, "event");
+        assert_eq!(one("idea: an app for plants").kind, "note");
     }
 
     #[test]

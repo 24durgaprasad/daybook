@@ -56,6 +56,7 @@ pub fn items(reply: &str) -> Option<Vec<Item>> {
             let kind = match r.kind.as_str() {
                 "expense" if amount > 0.0 => "expense",
                 "work" => "work",
+                "task" => "task",
                 "event" => "event",
                 "goal" => "goal",
                 "walk" if amount > 0.0 => "walk",
