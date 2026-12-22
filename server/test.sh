@@ -19,6 +19,8 @@ check "wrong invite" 403 "$(code -H "$J" -d '{"email":"a@example.com","password"
 check "short password" 400 "$(code -H "$J" -d '{"email":"a@example.com","password":"x","code":"letmein"}' $U/v1/signup)"
 a=$(curl -s -H "$J" -d "$who" $U/v1/signup | jq -r .token)
 check "signup gives a token" 43 "${#a}"
+check "username without @" 200 "$(code -H "$J" -d '{"email":"owner","password":"correct horse","code":"letmein"}' $U/v1/signup)"
+check "name with a space" 400 "$(code -H "$J" -d '{"email":"a b","password":"correct horse","code":"letmein"}' $U/v1/signup)"
 check "duplicate email" 409 "$(code -H "$J" -d "$who" $U/v1/signup)"
 check "wrong password" 401 "$(code -H "$J" -d '{"email":"a@example.com","password":"nope nope"}' $U/v1/login)"
 check "right password" 200 "$(code -H "$J" -d "$who" $U/v1/login)"

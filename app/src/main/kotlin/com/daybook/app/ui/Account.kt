@@ -53,7 +53,7 @@ fun SignIn(m: MainViewModel) {
         T("Daybook", 44, 600, family = p.heading)
         T(if (create) "Start your journal" else "Welcome back", 15, color = p.sub)
         Spacer(Modifier.height(28.dp))
-        field(email, "Email", KeyboardType.Email) { email = it }
+        field(email, "Email or username", KeyboardType.Email) { email = it }
         field(password, "Password", KeyboardType.Password) { password = it }
         if (create) field(code, "Invite code", KeyboardType.Ascii) { code = it }
         if (m.authError.isNotEmpty()) T(m.authError, 13, 600, p.accent, modifier = Modifier.padding(bottom = 8.dp))

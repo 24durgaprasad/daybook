@@ -151,8 +151,9 @@ async fn signup(State(app): State<Shared>, Json(c): Json<Credentials>) -> Reply 
     if c.code != app.signup_code {
         return Err(Fail(StatusCode::FORBIDDEN, "That invite code is not right."));
     }
-    if email.len() > 200 || !email.contains('@') {
-        return Err(Fail(StatusCode::BAD_REQUEST, "Enter a valid email address."));
+    // An email address or a plain username.
+    if !(3..=200).contains(&email.len()) || email.contains(char::is_whitespace) {
+        return Err(Fail(StatusCode::BAD_REQUEST, "Use an email or a username of at least 3 characters."));
     }
     if !(8..=200).contains(&c.password.len()) {
         return Err(Fail(StatusCode::BAD_REQUEST, "Use a password of at least 8 characters."));
@@ -169,13 +170,13 @@ async fn signup(State(app): State<Shared>, Json(c): Json<Credentials>) -> Reply 
             .bind(hash)
             .fetch_optional(db)
             .await?;
-    let (id,) = row.ok_or(Fail(StatusCode::CONFLICT, "That email already has an account."))?;
+    let (id,) = row.ok_or(Fail(StatusCode::CONFLICT, "That name already has an account."))?;
     session(db, id, &email).await
 }
 
 async fn login(State(app): State<Shared>, Json(c): Json<Credentials>) -> Reply {
     let email = c.email.trim().to_lowercase();
-    let wrong = || Fail(StatusCode::UNAUTHORIZED, "Wrong email or password.");
+    let wrong = || Fail(StatusCode::UNAUTHORIZED, "Wrong username or password.");
     let db = app.db().await?;
     let row: Option<(i64, String, bool)> =
         sqlx::query_as("SELECT id,password,COALESCE(locked_until>now(),false) FROM users WHERE email=$1")
