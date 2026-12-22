@@ -1,5 +1,7 @@
 package com.daybook.app.platform
 
+import java.util.zip.GZIPOutputStream
+import java.io.ByteArrayOutputStream
 import android.content.Context
 import com.daybook.app.BuildConfig
 import org.json.JSONObject
@@ -21,7 +23,7 @@ object Cloud {
     fun synced(c: Context) = prefs(c).getBoolean("synced", false)
     fun setSynced(c: Context, value: Boolean) = prefs(c).edit().putBoolean("synced", value).apply()
 
-    private fun call(c: Context, method: String, path: String, body: ByteArray? = null, type: String = "application/json"): String? {
+    private fun call(c: Context, method: String, path: String, body: ByteArray? = null, type: String = "application/json", zipped: Boolean = false): String? {
         val http = URL(BuildConfig.API + path).openConnection() as HttpURLConnection
         try {
             http.requestMethod = method
@@ -31,6 +33,7 @@ object Cloud {
             if (body != null) {
                 http.doOutput = true
                 http.setRequestProperty("Content-Type", type)
+                if (zipped) http.setRequestProperty("Content-Encoding", "gzip")
                 http.outputStream.use { it.write(body) }
             }
             val status = http.responseCode
@@ -82,7 +85,8 @@ object Cloud {
 
     fun download(c: Context): String? = call(c, "GET", "/v1/backup")
     fun upload(c: Context, backup: String) {
-        call(c, "PUT", "/v1/backup", backup.toByteArray())
+        val packed = ByteArrayOutputStream().also { out -> GZIPOutputStream(out).use { it.write(backup.toByteArray()) } }
+        call(c, "PUT", "/v1/backup", packed.toByteArray(), zipped = true)
     }
 
     fun file(c: Context, note: String, now: String): String =

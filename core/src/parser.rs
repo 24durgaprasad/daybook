@@ -30,6 +30,12 @@ macro_rules! re {
 pub fn category_of(text: &str) -> &'static str {
     let t = text.to_lowercase();
     let has = |words: &[&str]| t.split(|c: char| !c.is_alphanumeric()).any(|w| words.contains(&w));
+    const FAMILY: &[&str] = &["family", "mom", "mum", "mother", "dad", "father", "amma", "nanna", "parents", "wife", "husband", "brother", "sister", "kids", "son", "daughter"];
+    // "for family" or "to dad" says who it was for, which beats what it was.
+    let words: Vec<&str> = t.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    if words.windows(2).any(|w| matches!(w[0], "for" | "to") && FAMILY.contains(&w[1])) || words.first().is_some_and(|w| FAMILY.contains(w)) {
+        return "family";
+    }
     if has(&["tea", "coffee", "lunch", "dinner", "breakfast", "food", "snacks", "snack", "biryani", "juice", "swiggy", "zomato", "tiffin", "meals"]) {
         "food"
     } else if has(&["auto", "bus", "cab", "uber", "ola", "rapido", "metro", "petrol", "diesel", "fuel", "train", "travel", "parking"]) {
@@ -40,6 +46,8 @@ pub fn category_of(text: &str) -> &'static str {
         "shopping"
     } else if has(&["medicine", "doctor", "hospital", "pharmacy", "gym", "dentist"]) {
         "health"
+    } else if has(FAMILY) {
+        "family"
     } else {
         "other"
     }
@@ -209,6 +217,18 @@ pub fn parse_clause(text: &str, now: NaiveDateTime) -> Option<Item> {
     // "had tea for 20"
     if let Some(c) = re!(r"(?i)^(?:i\s+)?(?:had|ate|drank|took)\s+(.+?)\s+(?:for|of|at)\s+(?:₹|rs\.?)?\s*(\d[\d,]*)\s*(?:rupees|rs|bucks|/-)?$").captures(t) {
         return Some(expense(&c[2], &c[1]));
+    }
+    if let Some(c) = re!(r"(?i)^(?:(?:i\s+)?(?:got|received)\s+(?:₹|rs\.?)?\s*(\d[\d,.]*k?)\s*(?:rupees|rs)?(?:\s+(?:from|as)\s+(.+)|\s+(salary))?|(salary)(?:\s+(?:of|credited))?\s+(?:₹|rs\.?)?\s*(\d[\d,.]*k?))$").captures(t) {
+        let amount = c.get(1).or(c.get(5)).map(|m| number(m.as_str())).unwrap_or(0.0);
+        let from = c.get(2).or(c.get(3)).or(c.get(4)).map(|m| capitalise(m.as_str())).unwrap_or_else(|| "Money received".into());
+        return Some(Item { kind: "income", title: from, amount: (amount * 100.0).round() as i64, category: "", due: None });
+    }
+    // "ravi return 2000": someone paying you back. "bus return 50" is still a ticket.
+    if let Some(c) = re!(r"(?i)^([a-z .]{2,40}?)\s+(returned|return|gave back|paid back)\s+(?:me\s+)?(?:₹|rs\.?)?\s*(\d[\d,.]*k?)(?:\s*(?:rupees|rs))?$").captures(t) {
+        if category_of(&c[1]) != "travel" {
+            let amount = (number(&c[3]) * 100.0).round() as i64;
+            return Some(Item { kind: "income", title: capitalise(&format!("{} {}", &c[1], &c[2])), amount, category: "", due: None });
+        }
     }
     // "lunch 130": only for words we know are things people pay for.
     if let Some(c) = re!(r"(?i)^([a-z ]{2,30}?)\s+(?:₹|rs\.?)?\s*(\d[\d,]*)$").captures(t) {

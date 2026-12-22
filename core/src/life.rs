@@ -4,7 +4,7 @@ use chrono::{Datelike, Months, NaiveDate};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
-use crate::{entries, parser, Clock, Daybook, Entry, Result};
+use crate::{entries, parser, Category, Clock, Daybook, Entry, Result};
 
 pub(crate) const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS habit(id INTEGER PRIMARY KEY, name TEXT NOT NULL, remind_minute INTEGER);
@@ -110,6 +110,16 @@ pub struct Insight {
     pub top_total: i64,
     pub biggest_at: Option<i64>,
     pub biggest_total: i64,
+}
+
+/// Money in and out over any stretch of time.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct Ledger {
+    pub spent: i64,
+    pub received: i64,
+    pub categories: Vec<Category>,
+    /// Newest first.
+    pub entries: Vec<Entry>,
 }
 
 /// Totals since the first entry, for the profile page.
@@ -259,6 +269,33 @@ impl Daybook {
         })
     }
 
+    /// Everything from `from` up to `to`: a day, a month or a year.
+    pub fn ledger(&self, from: i64, to: i64) -> Result<Ledger> {
+        let found = entries(
+            &self.db.lock().unwrap(),
+            "WHERE kind IN ('expense','income') AND at>=?1 AND at<?2 ORDER BY at DESC",
+            [from, to],
+        )?;
+        let (mut spent, mut received) = (0, 0);
+        let mut categories: Vec<Category> = Vec::new();
+        for e in &found {
+            if e.kind == "income" {
+                received += e.amount;
+                continue;
+            }
+            spent += e.amount;
+            match categories.iter_mut().find(|c| c.name == e.category) {
+                Some(c) => {
+                    c.total += e.amount;
+                    c.count += 1;
+                }
+                None => categories.push(Category { name: e.category.clone(), total: e.amount, count: 1 }),
+            }
+        }
+        categories.sort_by(|a, b| b.total.cmp(&a.total));
+        Ok(Ledger { spent, received, categories, entries: found })
+    }
+
     pub fn stats(&self, clock: Clock) -> Result<Stats> {
         let db = self.db.lock().unwrap();
         let (since, active_days, entries, spent, done) = db.query_row(
@@ -297,13 +334,79 @@ impl Daybook {
 
     /// The plain form: amount, reason and date.
     pub fn add_expense(&self, paise: i64, reason: String, at: i64) -> Result<()> {
+        self.add_money("expense".into(), paise, reason, at, String::new())
+    }
+
+    /// An expense or an income from the form. An empty category is worked out from the reason.
+    pub fn add_money(&self, kind: String, paise: i64, reason: String, at: i64, category: String) -> Result<()> {
+        let income = kind == "income";
         let reason = reason.trim();
-        let title = if reason.is_empty() { "Expense" } else { reason };
+        let title = match (reason.is_empty(), income) {
+            (false, _) => reason,
+            (true, true) => "Money received",
+            (true, false) => "Expense",
+        };
+        let category = match (income, category.is_empty()) {
+            (true, _) => "",
+            (false, true) => parser::category_of(title),
+            (false, false) => category.as_str(),
+        };
         self.db.lock().unwrap().execute(
-            "INSERT INTO entry(note_id,kind,title,amount,category,at,source) VALUES(0,'expense',?1,?2,?3,?4,'typed')",
-            params![title, paise.max(0), parser::category_of(title), at],
+            "INSERT INTO entry(note_id,kind,title,amount,category,at,source) VALUES(0,?1,?2,?3,?4,?5,'typed')",
+            params![if income { "income" } else { "expense" }, title, paise.max(0), category, at],
         )?;
         Ok(())
+    }
+
+    /// The amount that arrives every month, and optionally what is really left right now.
+    pub fn set_money(&self, monthly: i64, left_now: Option<i64>, clock: Clock) -> Result<()> {
+        let month_start = crate::month_start(clock);
+        let db = self.db.lock().unwrap();
+        let start = crate::setting_i64(&db, "money_start", 0)?;
+        let old = crate::setting_i64(&db, "monthly_budget", 1_800_000)?;
+        // Past months keep the amount they had, folded into what was carried over.
+        let mut carry = 0;
+        if start > 0 {
+            carry = crate::setting_i64(&db, "money_carry", 0)?
+                + old * (crate::months(start, clock) - 1)
+                + crate::flow(&db, start, month_start)?;
+        }
+        if let Some(left) = left_now {
+            carry = left - monthly - crate::flow(&db, month_start, i64::MAX)?;
+        }
+        for (key, value) in [("monthly_budget", monthly), ("money_carry", carry), ("money_start", month_start)] {
+            db.execute("INSERT OR REPLACE INTO setting(key,value) VALUES(?1,?2)", params![key, value.to_string()])?;
+        }
+        Ok(())
+    }
+
+    /// Another payment towards an existing expense, such as topping up "buffer".
+    pub fn add_more(&self, id: i64, paise: i64, note: String, at: i64) -> Result<()> {
+        let db = self.db.lock().unwrap();
+        let (root, title, category): (i64, String, String) = db.query_row(
+            "SELECT r.id,r.title,r.category FROM entry e
+             JOIN entry r ON r.id=CASE WHEN e.parent_id>0 THEN e.parent_id ELSE e.id END
+             WHERE e.id=?1 AND e.kind='expense'",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
+        let base = title.split(" · ").next().unwrap_or(&title);
+        let title = match note.trim() {
+            "" => base.to_string(),
+            note => format!("{base} · {note}"),
+        };
+        db.execute(
+            "INSERT INTO entry(note_id,kind,title,amount,category,at,source,parent_id) VALUES(0,'expense',?1,?2,?3,?4,'typed',?5)",
+            params![title, paise.max(0), category, at, root],
+        )?;
+        Ok(())
+    }
+
+    /// Every payment of the expense that `id` belongs to, oldest first.
+    pub fn payments(&self, id: i64) -> Result<Vec<Entry>> {
+        let db = self.db.lock().unwrap();
+        let parent: i64 = db.query_row("SELECT parent_id FROM entry WHERE id=?1", [id], |r| r.get(0)).unwrap_or(0);
+        entries(&db, "WHERE kind='expense' AND (id=?1 OR parent_id=?1) ORDER BY at,id", [if parent > 0 { parent } else { id }])
     }
 
     pub fn add_habit(&self, name: String, remind_minute: Option<i64>) -> Result<()> {
@@ -555,6 +658,72 @@ mod tests {
         b.add_steps(1000, CLOCK).unwrap();
         let s = b.stats(CLOCK).unwrap();
         assert_eq!((s.active_days, s.entries, s.spent, s.done, s.walk_m, s.best_steps), (2, 3, 7000, 1, 740, 1000));
+    }
+
+    #[test]
+    fn monthly_money_counts_what_comes_back_and_carries_over() {
+        let b = book();
+        assert_eq!(b.snapshot(CLOCK).unwrap().left, None);
+        b.set_money(2_500_000, None, CLOCK).unwrap();
+        b.capture("i spent 10k for family".into(), "typed".into(), CLOCK).unwrap();
+        b.capture("received 2000 from Ravi".into(), "typed".into(), CLOCK).unwrap();
+        let s = b.snapshot(CLOCK).unwrap();
+        assert_eq!(s.left, Some(1_700_000));
+        assert_eq!(s.categories.iter().find(|c| c.name == "family").unwrap().total, 1_000_000);
+        assert_eq!(s.income[0].title, "Ravi");
+        b.capture("vish kapoor return 2000".into(), "typed".into(), CLOCK).unwrap();
+        b.capture("bus return 50".into(), "typed".into(), CLOCK).unwrap();
+        let after = b.snapshot(CLOCK).unwrap();
+        assert_eq!(after.income.len(), 2);
+        // Turn them back so the sums below stay as they were.
+        for e in after.income.iter().filter(|e| e.title != "Ravi") {
+            b.delete_entry(e.id, CLOCK).unwrap();
+        }
+        for e in after.expenses.iter().filter(|e| e.title.starts_with("Bus")) {
+            b.delete_entry(e.id, CLOCK).unwrap();
+        }
+        // Next month the leftover is still there, on top of the new amount.
+        assert_eq!(b.snapshot(later(31)).unwrap().left, Some(4_200_000));
+        // A raise applies from that month on, not to the months before it.
+        b.set_money(3_000_000, None, later(31)).unwrap();
+        assert_eq!(b.snapshot(later(31)).unwrap().left, Some(4_700_000));
+        b.set_money(3_000_000, Some(100), later(31)).unwrap();
+        assert_eq!(b.snapshot(later(31)).unwrap().left, Some(100));
+    }
+
+    #[test]
+    fn an_expense_can_be_added_to() {
+        let b = book();
+        b.add_expense(500_000, "buffer".into(), CLOCK.now).unwrap();
+        let first = b.payments(1).unwrap()[0].id;
+        b.add_more(first, 150_000, "cable".into(), CLOCK.now + 60).unwrap();
+        let all = b.payments(first).unwrap();
+        b.add_more(all[1].id, 100, "".into(), CLOCK.now + 120).unwrap();
+        let all = b.payments(all[1].id).unwrap();
+        assert_eq!(all.iter().map(|e| e.amount).sum::<i64>(), 650_100);
+        // Renaming one renames all, and notes stay.
+        let mut e = all[0].clone();
+        e.title = "Emergency".into();
+        b.update_entry(e).unwrap();
+        assert_eq!(b.payments(first).unwrap()[1].title, "Emergency · cable");
+        // Losing the first payment keeps the rest together, also through a backup.
+        b.delete_entry(first, CLOCK).unwrap();
+        let copy = book();
+        copy.import_json(b.export_json().unwrap()).unwrap();
+        assert_eq!(copy.payments(all[1].id).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn any_stretch_of_past_money_can_be_read() {
+        let b = book();
+        b.add_expense(100, "tea".into(), later(-400).now).unwrap();
+        b.add_expense(200, "tea".into(), later(-40).now).unwrap();
+        b.add_expense(300, "rent".into(), CLOCK.now).unwrap();
+        b.add_money("income".into(), 900, "Salary".into(), CLOCK.now, "".into()).unwrap();
+        let day = b.ledger(later(-40).now, later(-39).now).unwrap();
+        assert_eq!((day.spent, day.entries.len()), (200, 1));
+        let all = b.ledger(0, later(1).now).unwrap();
+        assert_eq!((all.spent, all.received, all.categories[0].name.as_str()), (600, 900, "bills"));
     }
 
     #[test]

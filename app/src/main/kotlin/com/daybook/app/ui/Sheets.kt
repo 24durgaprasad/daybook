@@ -84,6 +84,9 @@ fun Sheets(m: MainViewModel) {
                 Sheet.Settings -> SettingsSheet(m)
                 Sheet.Me -> ProfilePage(m)
                 Sheet.Expense -> ExpenseForm(m)
+                Sheet.Income -> MoneyForm(m, "income")
+                Sheet.Balance -> BalanceForm(m)
+                is Sheet.Spending -> SpendingDetail(m, sheet.category, sheet.from, sheet.to, sheet.period)
                 is Sheet.NewEvent -> EventForm(m, sheet.at)
                 Sheet.CardEdit -> CardForm(m)
                 is Sheet.Recurring -> SubscriptionForm(m, sheet.item)
@@ -177,13 +180,31 @@ private fun Capture(m: MainViewModel) {
 private fun Edit(m: MainViewModel, e: Entry) {
     val context = LocalContext.current
     var title by remember(e.id) { mutableStateOf(e.title) }
-    var amount by remember(e.id) { mutableStateOf(if (e.kind == "expense") (e.amount / 100.0).toString().removeSuffix(".0") else e.amount.toString()) }
+    var amount by remember(e.id) { mutableStateOf(if (e.kind == "expense" || e.kind == "income") (e.amount / 100.0).toString().removeSuffix(".0") else e.amount.toString()) }
     var progress by remember(e.id) { mutableStateOf(e.progress.toString()) }
     var due by remember(e.id) { mutableStateOf(e.due) }
     var done by remember(e.id) { mutableStateOf(e.done) }
+    var happened by remember(e.id) { mutableStateOf(e.at) }
+    var category by remember(e.id) { mutableStateOf(e.category) }
+    val money = e.kind == "expense" || e.kind == "income"
+    var returned by remember(e.id) { mutableStateOf(e.kind == "income") }
     Title("Edit ${e.kind}")
     Field(title, "Title") { title = it }
-    if (e.kind == "expense") Field(amount, "Amount in ₹", number = true) { amount = it }
+    if (money) {
+        Field(amount, "Amount in ₹", number = true) { amount = it }
+        WhenPicker(happened) { happened = it }
+        // An expense that has more payments added to it stays an expense.
+        if (returned || m.core.payments(e.id).size <= 1) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                T("Money returned or received", 14, 600, modifier = Modifier.weight(1f))
+                Switch(returned, { returned = it })
+            }
+        }
+    }
+    if (e.kind == "expense" && !returned) {
+        CategoryPicker(category) { category = it }
+        Payments(m, e)
+    }
     if (e.kind == "goal") {
         Field(amount, "Target (use 100 for a percentage)", number = true) { amount = it }
         Field(progress, "Progress so far", number = true) { progress = it }
@@ -224,7 +245,7 @@ private fun Edit(m: MainViewModel, e: Entry) {
         val receipt = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             uri?.let { m.addDocument(it, e.id) }
         }
-        m.life.documents.filter { it.entryId == e.id }.forEach { d ->
+        m.life.documents.filter { d -> m.core.payments(e.id).any { it.id == d.entryId } }.forEach { d ->
             TextButton(onClick = { m.openDocument(d) }) { T("Receipt: ${d.name}", 13) }
         }
         OutlinedButton(onClick = { receipt.launch(arrayOf("image/*", "application/pdf")) }) { T("Attach receipt", 13) }
@@ -242,13 +263,52 @@ private fun Edit(m: MainViewModel, e: Entry) {
             val value = amount.toDoubleOrNull()
             val newAmount = when {
                 value == null -> e.amount
-                e.kind == "expense" -> Math.round(value * 100)
+                money -> Math.round(value * 100)
                 else -> value.toLong()
             }
-            m.core.updateEntry(e.copy(title = title.trim().ifEmpty { e.title }, amount = newAmount, progress = progress.toLongOrNull() ?: e.progress, due = due, done = done))
+            m.core.updateEntry(e.copy(title = title.trim().ifEmpty { e.title }, amount = newAmount, progress = progress.toLongOrNull() ?: e.progress, due = due, done = done, at = happened,
+                kind = if (!money) e.kind else if (returned) "income" else "expense",
+                category = if (!money) category else if (returned) "" else category.ifEmpty { categoryFor(title) },
+            ))
             m.sheet = null
             m.changed()
         }) { T("Save", 14, 700, LocalPalette.current.onAccent) }
+    }
+}
+
+/** The total of an expense, its payments, and a way to add another. */
+@Composable
+private fun Payments(m: MainViewModel, e: Entry) {
+    val p = LocalPalette.current
+    val all = remember(e.id, m.data) { m.core.payments(e.id) }
+    var adding by remember(e.id) { mutableStateOf(false) }
+    var more by remember(e.id) { mutableStateOf("") }
+    var note by remember(e.id) { mutableStateOf("") }
+    var on by remember(e.id) { mutableStateOf(System.currentTimeMillis() / 1000) }
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        T("TOTAL", 11, 700, p.sub)
+        T(rupees(all.sumOf { it.amount }), 32, 700, family = p.heading)
+        if (all.size > 1) all.forEach { part ->
+            Row(Modifier.fillMaxWidth().clickable { m.sheet = Sheet.Edit(part) }.padding(vertical = 8.dp)) {
+                T("${day(part.at)}, ${time(part.at)}" + part.title.substringAfter(" · ", "").let { if (it.isEmpty()) "" else " · $it" }, 13, modifier = Modifier.weight(1f))
+                T(rupees(part.amount), 13, 700, if (part.id == e.id) p.accent else p.text)
+            }
+        }
+        if (!adding) Button(onClick = { adding = true }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
+            T("Add more to this", 14, 700, p.onAccent)
+        } else {
+            Field(more, "Extra amount in ₹", number = true) { more = it }
+            Field(note, "What for (optional)") { note = it }
+            WhenPicker(on) { on = it }
+            val value = more.replace(",", "").toDoubleOrNull()?.takeIf { it > 0 }
+            Button(enabled = value != null, modifier = Modifier.fillMaxWidth(), onClick = {
+                m.core.addMore(e.id, Math.round(value!! * 100), note, on)
+                adding = false
+                more = ""
+                note = ""
+                m.changed()
+            }) { T("Add to total", 14, 700, p.onAccent) }
+        }
     }
 }
 
@@ -310,7 +370,7 @@ private fun SettingsSheet(m: MainViewModel) {
         T("Look", 12, 700, p.sub)
         Style.entries.chunked(2).forEach { pair ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                pair.forEach { FilterChip(m.style == it.key, { m.chooseStyle(it.key) }, { T(it.label, 12) }) }
+                pair.forEach { FilterChip(Style.of(m.style) == it, { m.chooseStyle(it.key) }, { T(it.label, 12) }) }
             }
         }
         if (Style.of(m.style).hasDark) {
@@ -363,12 +423,12 @@ private fun SettingsSheet(m: MainViewModel) {
         var walk by remember { mutableStateOf((m.data.walkGoalM / 1000.0).toString()) }
         var stride by remember { mutableStateOf(core.setting("stride_cm") ?: "74") }
         Field(daily, "Daily budget ₹", number = true) { daily = it }
-        Field(monthly, "Monthly budget ₹", number = true) { monthly = it }
+        Field(monthly, "Monthly money ₹", number = true) { monthly = it }
         Field(walk, "Walk goal in km", number = true) { walk = it }
         Field(stride, "Step length in cm", number = true) { stride = it }
         Button(onClick = {
             daily.toLongOrNull()?.let { core.setSetting("daily_budget", (it * 100).toString()) }
-            monthly.toLongOrNull()?.let { core.setSetting("monthly_budget", (it * 100).toString()) }
+            monthly.toLongOrNull()?.let { if (it * 100 != m.data.monthlyBudget) core.setMoney(it * 100, null, clock()) }
             walk.toDoubleOrNull()?.let { core.setSetting("walk_goal_m", Math.round(it * 1000).toString()) }
             stride.toIntOrNull()?.let { core.setSetting("stride_cm", it.toString()) }
             m.changed()

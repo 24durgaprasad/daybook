@@ -50,7 +50,7 @@ impl Clock {
 pub struct Entry {
     pub id: i64,
     pub note_id: i64,
-    /// expense, work, event, goal, task or note
+    /// expense, income, work, event, goal, task or note
     pub kind: String,
     pub title: String,
     pub amount: i64,
@@ -60,6 +60,9 @@ pub struct Entry {
     pub done: bool,
     pub progress: i64,
     pub source: String,
+    /// The first payment of an expense that was added to later; 0 otherwise.
+    #[serde(default)]
+    pub parent_id: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
@@ -98,6 +101,10 @@ pub struct Snapshot {
     /// Running total for each day of this month so far.
     pub month_trend: Vec<i64>,
     pub categories: Vec<Category>,
+    /// This month's money plus what was left before it, once the monthly amount is set.
+    pub left: Option<i64>,
+    /// Money received this month.
+    pub income: Vec<Entry>,
     pub timeline: Vec<Entry>,
     pub upcoming: Vec<Entry>,
     pub expenses: Vec<Entry>,
@@ -144,7 +151,7 @@ CREATE TABLE IF NOT EXISTS walk(day INTEGER PRIMARY KEY, steps INTEGER NOT NULL 
 CREATE TABLE IF NOT EXISTS setting(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 ";
 
-const ENTRY_COLS: &str = "id,note_id,kind,title,amount,category,at,due,done,progress,source";
+const ENTRY_COLS: &str = "id,note_id,kind,title,amount,category,at,due,done,progress,source,parent_id";
 
 fn entry(r: &Row) -> rusqlite::Result<Entry> {
     Ok(Entry {
@@ -159,11 +166,53 @@ fn entry(r: &Row) -> rusqlite::Result<Entry> {
         done: r.get(8)?,
         progress: r.get(9)?,
         source: r.get(10)?,
+        parent_id: r.get(11)?,
     })
 }
 
 fn note(r: &Row) -> rusqlite::Result<Note> {
     Ok(Note { id: r.get(0)?, text: r.get(1)?, audio: r.get(2)?, at: r.get(3)?, source: r.get(4)?, status: r.get(5)? })
+}
+
+/// Money in minus money out, for payments from `from` up to `to`.
+fn flow(db: &Connection, from: i64, to: i64) -> Result<i64> {
+    Ok(db.query_row(
+        "SELECT COALESCE(SUM(CASE kind WHEN 'income' THEN amount ELSE -amount END),0) FROM entry
+         WHERE kind IN ('income','expense') AND at>=?1 AND at<?2",
+        [from, to],
+        |r| r.get(0),
+    )?)
+}
+
+/// Calendar months from the one starting at `start` to the current one, counting both.
+fn months(start: i64, clock: Clock) -> i64 {
+    let month = |epoch: i64| {
+        let d = chrono::DateTime::from_timestamp(epoch + clock.offset as i64, 0).unwrap_or_default();
+        d.year() as i64 * 12 + d.month0() as i64
+    };
+    (month(clock.now) - month(start) + 1).max(1)
+}
+
+/// What is left: each month adds the monthly amount, and leftovers carry over.
+fn left(db: &Connection, month_start: i64, clock: Clock) -> Result<Option<i64>> {
+    let monthly = setting_i64(db, "monthly_budget", 1_800_000)?;
+    let mut start = setting_i64(db, "money_start", 0)?;
+    if start == 0 {
+        // An amount chosen before this existed starts counting from this month.
+        if monthly == 1_800_000 {
+            return Ok(None);
+        }
+        start = month_start;
+        db.execute("INSERT OR REPLACE INTO setting(key,value) VALUES('money_start',?1)", [start.to_string()])?;
+    }
+    let carry = setting_i64(db, "money_carry", 0)?;
+    Ok(Some(carry + monthly * months(start, clock) + flow(db, start, i64::MAX)?))
+}
+
+/// When the current month began, in local time.
+fn month_start(clock: Clock) -> i64 {
+    let today = chrono::DateTime::from_timestamp(clock.now + clock.offset as i64, 0).unwrap_or_default();
+    clock.day_start(clock.day(clock.now) - today.day0() as i64)
 }
 
 fn entries(db: &Connection, tail: &str, p: impl rusqlite::Params) -> Result<Vec<Entry>> {
@@ -206,6 +255,21 @@ impl Daybook {
         let db = Connection::open(path)?;
         db.execute_batch(SCHEMA)?;
         db.execute_batch(life::SCHEMA)?;
+        let has_parent: i64 =
+            db.query_row("SELECT COUNT(*) FROM pragma_table_info('entry') WHERE name='parent_id'", [], |r| r.get(0))?;
+        if has_parent == 0 {
+            db.execute_batch("ALTER TABLE entry ADD COLUMN parent_id INTEGER NOT NULL DEFAULT 0")?;
+        }
+        // Expenses saved before the family category existed.
+        let other: Vec<(i64, String)> = db
+            .prepare("SELECT id,title FROM entry WHERE kind='expense' AND category='other'")?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        for (id, title) in other {
+            if parser::category_of(&title) == "family" {
+                db.execute("UPDATE entry SET category='family' WHERE id=?1", [id])?;
+            }
+        }
         Ok(Daybook { db: Mutex::new(db) })
     }
 
@@ -308,10 +372,24 @@ impl Daybook {
     }
 
     pub fn update_entry(&self, e: Entry) -> Result<()> {
-        self.db.lock().unwrap().execute(
-            "UPDATE entry SET title=?2,amount=?3,category=?4,due=?5,done=?6,progress=?7,kind=?8 WHERE id=?1",
-            params![e.id, e.title, e.amount, e.category, e.due, e.done, e.progress, e.kind],
+        let db = self.db.lock().unwrap();
+        let old: String = db.query_row("SELECT title FROM entry WHERE id=?1", [e.id], |r| r.get(0)).optional()?.unwrap_or_default();
+        db.execute(
+            "UPDATE entry SET title=?2,amount=?3,category=?4,due=?5,done=?6,progress=?7,kind=?8,at=?9 WHERE id=?1",
+            params![e.id, e.title, e.amount, e.category, e.due, e.done, e.progress, e.kind, e.at],
         )?;
+        if e.kind == "expense" {
+            let root = if e.parent_id > 0 { e.parent_id } else { e.id };
+            // Each payment keeps its own note after the shared name.
+            let base = |t: &str| t.split(" · ").next().unwrap_or(t).to_string();
+            let (from, to) = (base(&old), base(&e.title));
+            db.execute(
+                "UPDATE entry SET category=?3, title=CASE WHEN title=?4 OR substr(title,1,length(?4)+3)=?4||' · '
+                 THEN ?5||substr(title,length(?4)+1) ELSE title END
+                 WHERE (id=?1 OR parent_id=?1) AND id!=?2",
+                params![root, e.id, e.category, from, to],
+            )?;
+        }
         Ok(())
     }
 
@@ -323,6 +401,15 @@ impl Daybook {
             .optional()?;
         if let Some((metres, at)) = walk {
             tx.execute("UPDATE walk SET extra_m=MAX(extra_m-?2,0) WHERE day=?1", params![clock.day(at), metres])?;
+        }
+        // Deleting the first payment hands the others to the next oldest.
+        let next: Option<i64> = tx
+            .query_row("SELECT id FROM entry WHERE parent_id=?1 ORDER BY at,id LIMIT 1", [id], |r| r.get(0))
+            .optional()?;
+        if let Some(next) = next {
+            tx.execute("UPDATE entry SET parent_id=?2 WHERE parent_id=?1", [id, next])?;
+            tx.execute("UPDATE entry SET parent_id=0 WHERE id=?1", [next])?;
+            tx.execute("UPDATE document SET entry_id=?2 WHERE entry_id=?1", [id, next])?;
         }
         tx.execute("DELETE FROM entry WHERE id=?1", [id])?;
         tx.commit()?;
@@ -460,6 +547,8 @@ impl Daybook {
             week_walk_m,
             month_trend,
             categories,
+            left: left(&db, month_start, clock)?,
+            income: entries(&db, "WHERE kind='income' AND at>=?1 ORDER BY at DESC", [month_start])?,
             timeline: entries(&db, "WHERE at>=?1 AND kind!='goal' ORDER BY at", [start])?,
             upcoming: entries(&db, "WHERE kind='event' AND done=0 AND due>=?1 ORDER BY due LIMIT 50", [start])?,
             expenses: entries(&db, "WHERE kind='expense' AND at>=?1 ORDER BY at DESC", [month_start])?,
@@ -512,8 +601,8 @@ impl Daybook {
         }
         for e in b.entries {
             tx.execute(
-                &format!("INSERT INTO entry({ENTRY_COLS}) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)"),
-                params![e.id, e.note_id, e.kind, e.title, e.amount, e.category, e.at, e.due, e.done, e.progress, e.source],
+                &format!("INSERT INTO entry({ENTRY_COLS}) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)"),
+                params![e.id, e.note_id, e.kind, e.title, e.amount, e.category, e.at, e.due, e.done, e.progress, e.source, e.parent_id],
             )?;
         }
         for (day, steps, extra) in b.walks {

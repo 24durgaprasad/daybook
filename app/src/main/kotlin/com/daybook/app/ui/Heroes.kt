@@ -1,5 +1,7 @@
 package com.daybook.app.ui
 
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -67,32 +69,14 @@ fun ActivityHero(s: Snapshot) {
     Panel(pad = 22.dp) {
         Box(Modifier.fillMaxWidth(), Alignment.Center) { Rings(m.map { it.fraction to it.color }, 230.dp, 24.dp) }
     }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 12.dp)) {
+    Panel(Modifier.padding(vertical = 12.dp), pad = 18.dp) {
         m.forEach {
-            Column(Modifier.weight(1f)) {
-                T(it.name, 13, 500)
-                Row(verticalAlignment = Alignment.Bottom) {
-                    T(it.value, 28, 800, it.color)
-                    T(it.of, 12, 700, it.color, modifier = Modifier.padding(bottom = 4.dp))
-                }
-            }
-        }
-    }
-}
-
-/** Liquid Glass: rings and legend inside one frosted panel. */
-@Composable
-fun GlassHero(s: Snapshot) {
-    val m = metrics(s)
-    Panel(Modifier.padding(bottom = 12.dp), pad = 20.dp) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Rings(m.map { it.fraction to it.color }, 130.dp, 12.dp)
-            Spacer(Modifier.width(20.dp))
-            Column {
-                m.forEach {
-                    T(it.value, 20, 700, it.color)
-                    T("${it.name} ${it.of}", 11, color = LocalPalette.current.sub, modifier = Modifier.padding(bottom = 6.dp))
-                }
+            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(10.dp).clip(CircleShape).background(it.color))
+                Spacer(Modifier.width(10.dp))
+                T(it.name, 15, 600, modifier = Modifier.weight(1f))
+                T(it.value, 24, 800, it.color, lines = 1)
+                T(" ${it.of}", 12, 600, LocalPalette.current.sub, lines = 1)
             }
         }
     }
@@ -126,12 +110,12 @@ private fun name(c: Category) = c.name.replaceFirstChar { it.uppercase() }
 
 /** Activity: bright category tiles, two to a row. */
 @Composable
-fun CategoryTiles(categories: List<Category>) {
+fun CategoryTiles(categories: List<Category>, onPick: (String) -> Unit) {
     categories.chunked(2).forEachIndexed { row, pair ->
         Row(Modifier.padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             pair.forEachIndexed { i, c ->
                 val (a, b) = gradients[(row * 2 + i) % gradients.size]
-                Column(Modifier.weight(1f).clip(RoundedCornerShape(24.dp)).background(Brush.linearGradient(listOf(a, b))).padding(16.dp)) {
+                Column(Modifier.weight(1f).clip(RoundedCornerShape(24.dp)).background(Brush.linearGradient(listOf(a, b))).clickable { onPick(c.name) }.padding(16.dp)) {
                     Icon(iconFor("expense", c.name), null, Modifier.size(24.dp), Color.White)
                     Spacer(Modifier.height(18.dp))
                     T(rupees(c.total), 24, 800, Color.White)
@@ -145,13 +129,14 @@ fun CategoryTiles(categories: List<Category>) {
 
 /** Cards: a wallet stack, each pass tucked under the next. */
 @Composable
-fun CategoryStack(categories: List<Category>) {
+fun CategoryStack(categories: List<Category>, onPick: (String) -> Unit) {
     categories.forEachIndexed { i, c ->
         val (a, b) = gradients[i % gradients.size]
         val last = i == categories.lastIndex
         Row(
             Modifier.offset(y = (-18 * i).dp).fillMaxWidth().shadow(8.dp, RoundedCornerShape(22.dp))
                 .clip(RoundedCornerShape(22.dp)).background(Brush.linearGradient(listOf(a, b)))
+                .clickable { onPick(c.name) }
                 .padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = if (last) 40.dp else 30.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

@@ -39,6 +39,9 @@ sealed interface Sheet {
     data object Settings : Sheet
     data object Me : Sheet
     data object Expense : Sheet
+    data object Income : Sheet
+    data object Balance : Sheet
+    data class Spending(val category: String, val from: Long, val to: Long, val period: String) : Sheet
     data class NewEvent(val at: Long) : Sheet
     data object CardEdit : Sheet
     data class Recurring(val item: Subscription?) : Sheet

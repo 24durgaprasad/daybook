@@ -1,5 +1,6 @@
 package com.daybook.app.ui
 
+import uniffi.daybook_core.categoryFor
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.Context
@@ -54,18 +55,69 @@ private fun Actions(save: String, enabled: Boolean, onSave: () -> Unit, onDelete
     }
 }
 
+fun pickTime(context: Context, start: Long, onPick: (Long) -> Unit) {
+    val c = Calendar.getInstance().apply { timeInMillis = start * 1000 }
+    TimePickerDialog(context, { _, hour, minute ->
+        c.set(Calendar.HOUR_OF_DAY, hour)
+        c.set(Calendar.MINUTE, minute)
+        onPick(c.timeInMillis / 1000)
+    }, c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE), false).show()
+}
+
+val CATEGORIES = listOf("food", "travel", "bills", "shopping", "health", "family", "other")
+
+/** Two buttons: the day and the time of something. */
 @Composable
-fun ExpenseForm(m: MainViewModel) {
+fun WhenPicker(value: Long, onPick: (Long) -> Unit) {
     val context = LocalContext.current
+    Row(Modifier.padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = { pickDate(context, value, onPick) }) { T(at("EEE, d MMM yyyy", value)) }
+        OutlinedButton(onClick = { pickTime(context, value, onPick) }) { T(time(value)) }
+    }
+}
+
+@Composable
+fun CategoryPicker(chosen: String, onPick: (String) -> Unit) {
+    CATEGORIES.chunked(3).forEach { row ->
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            row.forEach { c -> FilterChip(chosen == c, { onPick(c) }, { T(c.replaceFirstChar { it.uppercase() }, 12) }) }
+        }
+    }
+}
+
+@Composable
+fun ExpenseForm(m: MainViewModel) = MoneyForm(m, "expense")
+
+@Composable
+fun MoneyForm(m: MainViewModel, kind: String) {
     var amount by remember { mutableStateOf("") }
     var reason by remember { mutableStateOf("") }
     var date by remember { mutableStateOf(System.currentTimeMillis() / 1000) }
-    Title("Add an expense")
+    var category by remember { mutableStateOf<String?>(null) }
+    val income = kind == "income"
+    Title(if (income) "Money returned or received" else "Add an expense")
     Field(amount, "Amount in ₹", number = true) { amount = it }
-    Field(reason, "Reason") { reason = it }
-    OutlinedButton(onClick = { pickDate(context, date) { date = it } }) { T(day(date)) }
+    Field(reason, if (income) "From" else "Reason") { reason = it }
+    WhenPicker(date) { date = it }
+    if (!income) CategoryPicker(category ?: categoryFor(reason)) { category = it }
     Actions("Save", paise(amount) != null, {
-        m.core.addExpense(paise(amount)!!, reason, date)
+        m.core.addMoney(kind, paise(amount)!!, reason, date, category ?: "")
+        m.sheet = null
+        m.changed()
+    }, null)
+}
+
+@Composable
+fun BalanceForm(m: MainViewModel) {
+    var monthly by remember { mutableStateOf((m.data.monthlyBudget / 100).toString()) }
+    var actual by remember { mutableStateOf("") }
+    fun paiseOf(text: String) = text.replace(",", "").toDoubleOrNull()?.let { Math.round(it * 100) }
+    Title("Your monthly money")
+    T("This amount is added every month. Anything left over stays with you.", 13, color = LocalPalette.current.sub, modifier = Modifier.padding(bottom = 10.dp))
+    Field(monthly, "Every month, in ₹", number = true) { monthly = it }
+    Field(actual, "Actually left right now (optional)", number = true) { actual = it }
+    Actions("Save", paiseOf(monthly) != null, {
+        m.core.setMoney(paiseOf(monthly)!!, paiseOf(actual), clock())
         m.sheet = null
         m.changed()
     }, null)

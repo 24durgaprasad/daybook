@@ -3,7 +3,7 @@
 One Android app for walking, work, money, schedule and goals. Type or speak; it files the note.
 Kotlin + Jetpack Compose for the app, Rust for the logic (connected with UniFFI). Data lives on the phone and is backed up to your account.
 
-Four looks to choose from.
+Three looks to choose from.
 
 ## Build and install
 Needs JDK 21, the Android SDK and NDK 27.1, Rust, and:
@@ -20,7 +20,7 @@ and `DAYBOOK_KEY_ALIAS` are set.
 
 ## First run
 1. Create an account with an email, a password of 8 or more characters and the invite code.
-2. In Settings, pick a look: Liquid Glass, Activity, Journal or Cards.
+2. In Settings, pick a look: Activity, Journal or Cards.
 3. Turn on step counting, payment notifications and the phone calendar as you like.
 4. Add the home screen widget from Settings.
 5. Exempt the app from battery optimisation so reminders and steps keep working.

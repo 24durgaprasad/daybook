@@ -1,5 +1,15 @@
 package com.daybook.app.ui
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -105,6 +115,7 @@ fun iconFor(kind: String, category: String = ""): ImageVector = when (kind) {
         "bills" -> Icons.Receipt
         "shopping" -> Icons.ShoppingBag
         "health" -> Icons.HeartPulse
+        "family" -> Icons.User
         else -> Icons.CircleEllipsis
     }
     "work" -> Icons.Briefcase
@@ -127,6 +138,7 @@ fun tint(kind: String): Color = LocalPalette.current.let {
 
 fun detail(e: Entry): String = when (e.kind) {
     "expense" -> rupees(e.amount)
+    "income" -> "+" + rupees(e.amount)
     "walk" -> "${km(e.amount)} km"
     "event" -> e.due?.let { time(it) } ?: ""
     else -> ""
@@ -170,28 +182,42 @@ fun Bars(values: List<Long>, labels: List<String>, color: Color, height: Dp = 90
     }
 }
 
+/** Spending bars. Tap one to read its amount. */
 @Composable
-fun Trend(values: List<Long>, color: Color, height: Dp = 90.dp) {
-    val points = if (values.size < 2) listOf(0L) + values.ifEmpty { listOf(0L) } else values
-    Canvas(Modifier.fillMaxWidth().height(height)) {
-        val max = points.max().coerceAtLeast(1).toFloat()
-        val step = size.width / (points.size - 1)
-        fun y(v: Long) = size.height - 4.dp.toPx() - v / max * (size.height - 12.dp.toPx())
-        val line = Path().apply {
-            moveTo(0f, y(points[0]))
-            for (i in 1 until points.size) {
-                val mid = (i - .5f) * step
-                cubicTo(mid, y(points[i - 1]), mid, y(points[i]), i * step, y(points[i]))
+fun SpendChart(bars: List<Pair<String, Long>>, color: Color, height: Dp = 110.dp) {
+    val p = LocalPalette.current
+    var picked by remember(bars) { mutableStateOf<Int?>(null) }
+    val grow = remember { Animatable(0f) }
+    LaunchedEffect(bars) {
+        grow.snapTo(0f)
+        grow.animateTo(1f, tween(500))
+    }
+    val max = (bars.maxOfOrNull { it.second } ?: 0L).coerceAtLeast(1)
+    val shown = picked?.let { bars.getOrNull(it) } ?: bars.maxByOrNull { it.second }
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        if (shown != null && shown.second > 0) {
+            T((if (picked == null) "Highest: " else "") + "${shown.first} · ${rupees(shown.second)}", 12, 600, p.sub)
+        }
+        Canvas(
+            Modifier.fillMaxWidth().height(height).padding(top = 6.dp).pointerInput(bars) {
+                detectTapGestures { picked = (it.x / size.width * bars.size).toInt().coerceIn(0, bars.lastIndex) }
+            },
+        ) {
+            val slot = size.width / bars.size
+            val width = slot * .65f
+            bars.forEachIndexed { i, (_, value) ->
+                val tall = if (value == 0L) 2.dp.toPx() else (value.toFloat() / max * size.height * grow.value).coerceAtLeast(4.dp.toPx())
+                drawRoundRect(
+                    if (value == 0L) p.line else if (picked == null || picked == i) color else color.copy(alpha = .35f),
+                    Offset(i * slot + (slot - width) / 2, size.height - tall),
+                    Size(width, tall),
+                    CornerRadius(width / 3),
+                )
             }
         }
-        val fill = Path().apply {
-            addPath(line)
-            lineTo(size.width, size.height)
-            lineTo(0f, size.height)
-            close()
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            listOf(0, bars.size / 2, bars.lastIndex).forEach { T(bars[it].first, 10, color = p.sub) }
         }
-        drawPath(fill, Brush.verticalGradient(listOf(color.copy(alpha = .35f), Color.Transparent)))
-        drawPath(line, color, style = Stroke(3.dp.toPx(), cap = StrokeCap.Round))
     }
 }
 

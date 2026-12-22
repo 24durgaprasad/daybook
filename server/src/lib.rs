@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use argon2::password_hash::{rand_core::OsRng, PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use argon2::Argon2;
+use tower_http::{compression::CompressionLayer, decompression::RequestDecompressionLayer};
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, FromRequestParts, State};
 use axum::http::{header, request::Parts, StatusCode};
@@ -302,7 +303,9 @@ pub fn app(config: Config) -> Result<Router, Boxed> {
         .route("/v1/backup", get(get_backup).put(put_backup))
         .route("/v1/ai/file", post(file_note))
         .route("/v1/ai/transcribe", post(transcribe))
-        // Vercel rejects bodies over 4.5 MB anyway.
-        .layer(DefaultBodyLimit::max(4_000_000))
+        // Vercel limits what is sent to 4.5 MB; backups arrive gzipped, so allow more once unpacked.
+        .layer(DefaultBodyLimit::max(32_000_000))
+        .layer(RequestDecompressionLayer::new())
+        .layer(CompressionLayer::new())
         .with_state(shared))
 }

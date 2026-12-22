@@ -55,6 +55,7 @@ pub fn items(reply: &str) -> Option<Vec<Item>> {
             let amount = r.amount.unwrap_or(0.0).max(0.0);
             let kind = match r.kind.as_str() {
                 "expense" if amount > 0.0 => "expense",
+                "income" if amount > 0.0 => "income",
                 "work" => "work",
                 "task" => "task",
                 "event" => "event",
@@ -67,7 +68,7 @@ pub fn items(reply: &str) -> Option<Vec<Item>> {
                 kind,
                 category: if kind == "expense" { category_of(&title) } else { "" },
                 amount: match kind {
-                    "expense" => (amount * 100.0).round() as i64,
+                    "expense" | "income" => (amount * 100.0).round() as i64,
                     "walk" => (amount * 1000.0).round() as i64,
                     "goal" if amount > 0.0 => amount as i64,
                     "goal" => 100,

@@ -27,7 +27,6 @@ val Inter = family(R.font.inter)
 val Fraunces = family(R.font.fraunces)
 
 enum class Style(val key: String, val label: String, val hasDark: Boolean) {
-    GLASS("glass", "Liquid Glass", false),
     ACTIVITY("activity", "Activity", false),
     JOURNAL("journal", "Journal", true),
     CARDS("cards", "Cards", true);
@@ -78,13 +77,6 @@ private val ActivityBlack = Palette(
     radius = 24, border = Color.Transparent,
 )
 
-private val Glass = Palette(
-    Style.GLASS, true, Color(0xFF1D1750), Color(0x2EFFFFFF), Color.White, Color(0xCCFFFFFF), Color(0x38FFFFFF),
-    Color.White, Color(0xFF2A1F68), Color(0xFF5EF2A0), Color(0xFF9FF0FF), Color(0xFFFFD27A), Inter,
-    radius = 28, sheet = Color(0xFF2E2570), dock = Color(0xF7231B5C),
-    wash = Brush.verticalGradient(listOf(Color(0xFF5B3FD6), Color(0xFF9C3F8F), Color(0xFF26206A), Color(0xFF0B6F86))),
-)
-
 private val CardsDay = Palette(
     Style.CARDS, false, Color(0xFFF2F2F7), Color.White, Color(0xFF111111), Color(0xFF8A8A8E), Color(0xFFE5E5EA),
     Color(0xFF007AFF), Color.White, Color(0xFF0A9D58), Color(0xFFAF52DE), Color(0xFFFF6A00), Inter,
@@ -98,7 +90,6 @@ private val CardsNight = Palette(
 )
 
 fun paletteFor(style: Style, night: Boolean): Palette = when (style) {
-    Style.GLASS -> Glass
     Style.ACTIVITY -> ActivityBlack
     Style.JOURNAL -> if (night) JournalNight else JournalDay
     Style.CARDS -> if (night) CardsNight else CardsDay

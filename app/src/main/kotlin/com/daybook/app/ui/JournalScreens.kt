@@ -1,5 +1,7 @@
 package com.daybook.app.ui
 
+import uniffi.daybook_core.Entry
+import androidx.compose.material3.FilterChip
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -119,12 +121,11 @@ fun JournalToday(m: MainViewModel) {
     Greeting(m)
     when (p.style) {
         Style.ACTIVITY -> ActivityHero(s)
-        Style.GLASS -> GlassHero(s)
         Style.CARDS -> CardsHero(s)
         Style.JOURNAL -> JournalSummary(s)
     }
     s.timeline.filter { it.kind != "task" && it.kind != "note" }.forEach { e ->
-        val body = if (e.kind == "expense" || e.kind == "walk") detail(e) else e.due?.let { "${day(it)}, ${time(it)}" } ?: ""
+        val body = if (e.kind == "expense" || e.kind == "income" || e.kind == "walk") detail(e) else e.due?.let { "${day(it)}, ${time(it)}" } ?: ""
         Entryish(if (e.source == "typed") e.kind else "${e.kind} · ${e.source}", time(e.at), e.title, body, { m.sheet = Sheet.Edit(e) })
     }
     if (s.timeline.isEmpty() && s.tasks.isEmpty()) Empty("A blank page. Say or type what happened.")
@@ -154,20 +155,119 @@ fun JournalToday(m: MainViewModel) {
     Setup(m)
 }
 
+private enum class Span(val label: String, val field: Int, val title: String) {
+    DAY("Day", Calendar.DAY_OF_MONTH, "EEE, d MMM yyyy"),
+    MONTH("Month", Calendar.MONTH, "MMMM yyyy"),
+    YEAR("Year", Calendar.YEAR, "yyyy"),
+}
+
+/** The start of the day, month or year that holds `epoch`, moved on by `steps` of them. */
+private fun spanStart(span: Span, epoch: Long, steps: Int = 0): Long = Calendar.getInstance().apply {
+    timeInMillis = epoch * 1000
+    set(Calendar.HOUR_OF_DAY, 0)
+    set(Calendar.MINUTE, 0)
+    set(Calendar.SECOND, 0)
+    set(Calendar.MILLISECOND, 0)
+    if (span != Span.DAY) set(Calendar.DAY_OF_MONTH, 1)
+    if (span == Span.YEAR) set(Calendar.MONTH, Calendar.JANUARY)
+    add(span.field, steps)
+}.timeInMillis / 1000
+
+private fun label(name: String) = name.replaceFirstChar { it.uppercase() }
+
+private fun moneyLine(e: Entry, showDay: Boolean) = (if (e.kind == "income") "Received" else label(e.category)) +
+    " · " + (if (showDay) "${day(e.at)}, " else "") + time(e.at)
+
+/** One bar for each part of the day, day of the month or month of the year. */
+private fun chartBars(span: Span, from: Long, entries: List<Entry>): List<Pair<String, Long>> {
+    val spent = entries.filter { it.kind == "expense" }
+    val c = Calendar.getInstance().apply { timeInMillis = from * 1000 }
+    fun part(epoch: Long, field: Int) = Calendar.getInstance().apply { timeInMillis = epoch * 1000 }.get(field)
+    fun total(field: Int, value: Int) = spent.filter { part(it.at, field) == value }.sumOf { it.amount }
+    return when (span) {
+        Span.DAY -> listOf("12 am", "4 am", "8 am", "12 pm", "4 pm", "8 pm").mapIndexed { i, name ->
+            name to spent.filter { part(it.at, Calendar.HOUR_OF_DAY) / 4 == i }.sumOf { it.amount }
+        }
+        Span.MONTH -> (1..c.getActualMaximum(Calendar.DAY_OF_MONTH)).map { d ->
+            "$d ${at("MMM", from)}" to total(Calendar.DAY_OF_MONTH, d)
+        }
+        Span.YEAR -> (0..11).map { month ->
+            c.set(Calendar.MONTH, month)
+            at("MMM", c.timeInMillis / 1000) to total(Calendar.MONTH, month)
+        }
+    }
+}
+
+/** Everything behind one category card. */
+@Composable
+fun SpendingDetail(m: MainViewModel, category: String, from: Long, to: Long, period: String) {
+    val p = LocalPalette.current
+    val book = remember(m.data) { m.core.ledger(from, to) }
+    val list = book.entries.filter { it.kind == "expense" && it.category == category }
+    val total = list.sumOf { it.amount }
+    Title(label(category))
+    T(period, 13, color = p.sub)
+    T(rupees(total), 40, 700, family = p.heading)
+    if (list.isEmpty()) {
+        Empty("Nothing in this category any more.")
+        return
+    }
+    val share = if (book.spent > 0) total * 100 / book.spent else 0
+    Leader("Payments", "${list.size}")
+    Leader("Share of spending", "$share%")
+    Leader("Average", rupees(total / list.size))
+    Leader("Biggest", rupees(list.maxOf { it.amount }))
+    Section("Each one · tap to edit")
+    list.forEach { e -> EntryRow(e, moneyLine(e, true)) { m.sheet = Sheet.Edit(e) } }
+}
+
 @Composable
 fun JournalMoney(m: MainViewModel) {
     val p = LocalPalette.current
     val s = m.data
-    Header(at("MMMM", now), "Money", Icons.Search, "Search") { m.sheet = Sheet.Search }
-    T("Spent so far", 13, color = p.sub)
-    T(rupees(s.spentMonth), 44, 700, family = p.heading)
-    T("of ${rupees(s.monthlyBudget)} this month", 12, color = p.sub)
-    Trend(s.monthTrend, p.accent)
+    val context = LocalContext.current
+    var span by rememberSaveable { mutableStateOf(Span.MONTH) }
+    var anchor by rememberSaveable { mutableStateOf(System.currentTimeMillis() / 1000) }
+    val from = spanStart(span, anchor)
+    val to = spanStart(span, anchor, 1)
+    val current = now in from until to
+    val book = remember(from, to, s) { m.core.ledger(from, to) }
+
+    Header("Money", if (current) "This ${span.label.lowercase()}".replace("This day", "Today") else at(span.title, from), Icons.Search, "Search") { m.sheet = Sheet.Search }
+    Panel(Modifier.padding(bottom = 14.dp), onClick = { m.sheet = Sheet.Balance }) {
+        T("LEFT THIS MONTH", 11, 700, p.sub)
+        val left = s.left
+        if (left == null) T("Tap to set your monthly money", 16, 600)
+        else {
+            T((if (left < 0) "−" else "") + rupees(kotlin.math.abs(left)), 34, 700, if (left < 0) p.accent else p.text, p.heading)
+            T("of ${rupees(left + s.spentMonth)} · ${rupees(s.spentMonth)} spent", 12, color = p.sub)
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Span.entries.forEach { FilterChip(span == it, { span = it }, { T(it.label, 12) }) }
+    }
+    Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        OutlinedButton(onClick = { anchor = spanStart(span, anchor, -1) }) { T("‹", 18, 700) }
+        Spacer(Modifier.weight(1f))
+        // Tapping the title jumps to any date.
+        TextButton(onClick = { pickDate(context, anchor) { anchor = it } }) { T(at(span.title, from), 15, 700) }
+        Spacer(Modifier.weight(1f))
+        OutlinedButton(onClick = { anchor = spanStart(span, anchor, 1) }) { T("›", 18, 700) }
+    }
+    if (!current) TextButton(onClick = { anchor = now }) { T("Back to today", 13, 700, p.accent) }
+
+    T("Spent", 13, color = p.sub)
+    T(rupees(book.spent), 44, 700, family = p.heading)
+    if (book.received > 0) T("Received ${rupees(book.received)}", 13, color = p.sub)
+    SpendChart(chartBars(span, from, book.entries), p.accent)
     Button(onClick = { m.sheet = Sheet.Expense }, modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
         T("Add expense", 14, 700, p.onAccent)
     }
+    OutlinedButton(onClick = { m.sheet = Sheet.Income }, modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+        T("Money returned or received", 13, 700)
+    }
     val week = m.life.insight
-    if (week.thisWeek > 0 || week.lastWeek > 0) {
+    if (current && span == Span.MONTH && (week.thisWeek > 0 || week.lastWeek > 0)) {
         Panel(Modifier.padding(bottom = 10.dp)) {
             T("LAST 7 DAYS", 11, 700, p.sub)
             T(rupees(week.thisWeek), 26, 600, family = p.heading)
@@ -184,16 +284,27 @@ fun JournalMoney(m: MainViewModel) {
             week.biggestAt?.let { T("Biggest day: ${day(it)}, ${rupees(week.biggestTotal)}", 13, color = p.sub) }
         }
     }
+    val pick: (String) -> Unit = { m.sheet = Sheet.Spending(it, from, to, at(span.title, from)) }
+    if (book.categories.isNotEmpty()) Section("Where it went · tap to see")
     when (p.style) {
-        Style.ACTIVITY -> CategoryTiles(s.categories)
-        Style.CARDS -> CategoryStack(s.categories)
-        else -> s.categories.forEach { Leader(it.name.replaceFirstChar { c -> c.uppercase() }, rupees(it.total)) }
+        Style.ACTIVITY -> CategoryTiles(book.categories, pick)
+        Style.CARDS -> CategoryStack(book.categories, pick)
+        else -> book.categories.forEach { Leader("${label(it.name)} (${it.count})", rupees(it.total)) { pick(it.name) } }
     }
-    s.expenses.groupBy { day(it.at) }.forEach { (date, list) ->
-        Section(date)
-        list.forEach { e -> Leader(e.title, rupees(e.amount)) { m.sheet = Sheet.Edit(e) } }
+    if (span == Span.YEAR) {
+        if (book.entries.isNotEmpty()) Section("Month by month · tap to open")
+        book.entries.groupBy { spanStart(Span.MONTH, it.at) }.forEach { (month, list) ->
+            val spent = list.filter { it.kind == "expense" }.sumOf { it.amount }
+            Leader(at("MMMM", month), rupees(spent)) { span = Span.MONTH; anchor = month }
+        }
+    } else {
+        book.entries.groupBy { day(it.at) }.forEach { (date, list) ->
+            val spent = list.filter { it.kind == "expense" }.sumOf { it.amount }
+            Section(if (spent > 0) "$date · ${rupees(spent)}" else date)
+            list.forEach { e -> EntryRow(e, moneyLine(e, false)) { m.sheet = Sheet.Edit(e) } }
+        }
     }
-    if (s.expenses.isEmpty()) Empty("Write “spent 120 on tea” and it lands here.")
+    if (book.entries.isEmpty()) Empty(if (current) "Write “spent 120 on tea” and it lands here." else "Nothing recorded then.")
     Section("Recurring · ${rupees(m.life.monthlyCommitments)} a month")
     if (m.life.subscriptions.isNotEmpty()) {
         Panel {

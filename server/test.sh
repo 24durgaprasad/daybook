@@ -30,6 +30,8 @@ check "no backup yet" 204 "$(code -H "$A" $U/v1/backup)"
 check "rubbish backup" 400 "$(code -X PUT -H "$A" -d 'hello' $U/v1/backup)"
 check "save backup" 200 "$(code -X PUT -H "$A" -d '{"entries":[],"mark":"mine"}' $U/v1/backup)"
 check "read backup" mine "$(curl -s -H "$A" $U/v1/backup | jq -r .mark)"
+check "save zipped backup" 200 "$(printf '{"entries":[],"mark":"zipped"}' | gzip | code -X PUT -H "$A" -H 'Content-Encoding: gzip' --data-binary @- $U/v1/backup)"
+check "read zipped backup" zipped "$(curl -s --compressed -H "$A" $U/v1/backup | jq -r .mark)"
 b=$(curl -s -H "$J" -d '{"email":"b@example.com","password":"another pass","code":"letmein"}' $U/v1/signup | jq -r .token)
 check "other user sees nothing" 204 "$(code -H "Authorization: Bearer $b" $U/v1/backup)"
 n='{"note":"x","now":"2026-12-22 10:00"}'

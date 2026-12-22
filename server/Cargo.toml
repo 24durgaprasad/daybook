@@ -18,6 +18,7 @@ sha2 = "0.10"
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "net"] }
 tower = "0.5"
+tower-http = { version = "0.6", features = ["compression-gzip", "decompression-gzip"] }
 vercel_runtime = { version = "2.4", features = ["axum"] }
 
 [dev-dependencies]
