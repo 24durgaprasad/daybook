@@ -135,14 +135,12 @@ fun CardWallet(m: MainViewModel) {
     }
     if (selected != null) {
         val number = remember(selected.number) { Keys.unseal(selected.number).orEmpty() }
+        val photos = listOfNotNull(selected.front, selected.back).mapNotNull { id -> m.life.documents.firstOrNull { it.id == id } }
+        if (photos.isEmpty()) Empty("No photo yet. Tap Edit to add the front and back.")
+        photos.forEach { Preview(m, it) }
         Panel(Modifier.padding(top = 12.dp)) {
             Leader("Name on card", selected.holder.ifBlank { "Not set" })
             Leader("Valid until", selected.expiry.ifBlank { "Not set" })
-            listOf("Front photo" to selected.front, "Back photo" to selected.back).forEach { (label, id) ->
-                val photo = m.life.documents.firstOrNull { it.id == id }
-                if (photo == null) Leader(label, "Not added")
-                else Leader(label, if (photo.driveId != null) "Open" else "Open · not in Drive yet") { m.openDocument(photo) }
-            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(enabled = number.isNotEmpty(), onClick = {
                     copy(context, number)
@@ -200,7 +198,7 @@ fun CardForm(m: MainViewModel, card: Card?) {
             T(if (back != null) "Back chosen" else if (card?.back != null) "Change back" else "+ Back photo", 12, 700)
         }
     }
-    T("The number is encrypted and only this phone can read it. Photos go to your Google Drive.", 12, color = p.sub)
+    T("The number is encrypted and only this phone can read it. Photos are saved on this phone.", 12, color = p.sub)
     Button(enabled = name.isNotBlank() && !m.busy, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = {
         // A number sealed on another phone is kept unless a new one is typed.
         val sealed = when {

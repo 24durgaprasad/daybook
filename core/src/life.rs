@@ -553,7 +553,7 @@ impl Daybook {
         self.db
             .lock()
             .unwrap()
-            .execute("UPDATE document SET drive_id=?2, path=NULL WHERE id=?1", params![id, drive_id])?;
+            .execute("UPDATE document SET drive_id=?2 WHERE id=?1", params![id, drive_id])?;
         Ok(())
     }
 

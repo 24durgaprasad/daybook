@@ -126,7 +126,7 @@ fun ProfilePage(m: MainViewModel) {
         "Total walked" to "${km(stats.walkM)} km",
         "Best step day" to "%,d".format(stats.bestSteps),
         "Spent in all" to rupees(stats.spent),
-        "Goals" to "${m.data.goals.size}",
+        "Documents" to "${m.life.documents.size}",
     ).chunked(2).forEach { pair ->
         Row(Modifier.padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             pair.forEach { (label, value) -> Stat(label, value, Modifier.weight(1f)) }

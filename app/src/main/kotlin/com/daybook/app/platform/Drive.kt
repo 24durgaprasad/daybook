@@ -112,20 +112,29 @@ object Drive {
             val file = File(doc.path ?: continue)
             if (doc.driveId != null || !file.exists()) continue
             c.core.documentUploaded(doc.id, upload(token, doc, file))
-            file.delete()
             sent++
         }
         return sent
     }
 
-    /** A local copy to view, fetched from Drive if needed. */
+    private fun fetched(c: Context, doc: Document) = File(folder(c), "drive-${doc.id}-${doc.name}")
+
+    /** The copy on this phone, if there is one. */
+    fun local(c: Context, doc: Document): File? =
+        doc.path?.let(::File)?.takeIf { it.exists() } ?: fetched(c, doc).takeIf { it.exists() }
+
+    fun forgetLocal(c: Context, doc: Document) {
+        doc.path?.let { File(it).delete() }
+        fetched(c, doc).delete()
+    }
+
+    /** A copy to view, brought back from Drive if this phone has none. */
     fun fetch(c: Context, token: String, doc: Document): File {
-        doc.path?.let { if (File(it).exists()) return File(it) }
-        val file = File(File(c.cacheDir, "open").apply { mkdirs() }, "${doc.id}-${doc.name}")
-        if (file.exists() && file.length() == doc.size) return file
+        local(c, doc)?.let { return it }
+        val part = File(folder(c), "part-${doc.id}")
         val http = open("https://www.googleapis.com/drive/v3/files/${doc.driveId}?alt=media", "GET", token).check()
-        http.inputStream.use { input -> file.outputStream().use { input.copyTo(it) } }
-        return file
+        http.inputStream.use { input -> part.outputStream().use { input.copyTo(it) } }
+        return fetched(c, doc).also { if (!part.renameTo(it)) throw IOException("Could not save the file") }
     }
 
     fun delete(token: String, driveId: String) {

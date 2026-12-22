@@ -69,21 +69,6 @@ fun JournalMe(m: MainViewModel) {
     val s = m.data
     Header(at("yyyy", now), "Me", Icons.Settings, "Settings") { m.sheet = Sheet.Settings }
 
-    Section("Intentions")
-    val colors = listOf(p.second, p.accent, p.third)
-    s.goals.forEachIndexed { i, g ->
-        val f = if (g.amount > 0) g.progress.toFloat() / g.amount else 0f
-        Panel(Modifier.padding(bottom = 10.dp), { m.sheet = Sheet.Edit(g) }) {
-            Row {
-                T(g.title, 18, 600, family = p.heading, modifier = Modifier.weight(1f))
-                T("${(f * 100).toInt()}%", 13, 700, p.sub)
-            }
-            Spacer(Modifier.height(10.dp))
-            Progress(f, colors[i % colors.size])
-        }
-    }
-    if (s.goals.isEmpty()) Empty("Write “goal: run 5 km” to begin.")
-
     Section("Streaks")
     if (m.life.habits.isEmpty()) Empty("Track anything you want to do every day.")
     else Panel { m.life.habits.forEach { h -> HabitRow(m, h) { m.sheet = Sheet.HabitEdit(h) } } }
@@ -93,11 +78,9 @@ fun JournalMe(m: MainViewModel) {
     CardWallet(m)
 
     Section("Documents")
-    // Card photos are reached through their card.
-    val photos = m.life.cards.flatMap { listOfNotNull(it.front, it.back) }.toSet()
-    val documents = m.life.documents.filter { it.id !in photos }
+    val documents = m.life.documents
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { m.addDocument(it, null) } }
-    if (documents.isEmpty()) Empty("Bills, receipts and papers, kept in your own Google Drive.")
+    if (documents.isEmpty()) Empty("Bills, receipts and papers, saved on this phone.")
     else Panel {
         documents.forEach { d ->
             Row(
@@ -109,8 +92,8 @@ fun JournalMe(m: MainViewModel) {
                 Column(Modifier.weight(1f)) {
                     T(d.name, 15, 600, lines = 1)
                     T(
-                        if (d.driveId != null) "In Drive · ${day(d.added)}" else "Waiting to upload",
-                        12, color = if (d.driveId != null) p.sub else p.accent,
+                        "${day(d.added)} · " + if (d.driveId != null) "also in Drive" else "on this phone",
+                        12, color = p.sub,
                     )
                 }
                 T("${(d.size + 1023) / 1024} KB", 12, color = p.sub)
@@ -118,7 +101,6 @@ fun JournalMe(m: MainViewModel) {
         }
     }
     Add("Add a document") { pick.launch(arrayOf("*/*")) }
-    if (m.life.documents.any { it.driveId == null }) Add("Upload waiting files to Drive") { m.connectDrive() }
 
     Section("My card")
     val qr = m.core.cardQr()

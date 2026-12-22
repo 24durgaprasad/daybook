@@ -231,6 +231,7 @@ fun CardForm(m: MainViewModel) {
 fun DocumentSheet(m: MainViewModel, d: Document) {
     val p = LocalPalette.current
     Title(d.name)
-    T(if (d.driveId != null) "Stored in your Google Drive." else "On this phone, waiting to upload.", 13, color = p.sub)
-    Actions("Open", !m.busy, { m.openDocument(d) }, { m.deleteDocument(d) })
+    T(if (d.driveId != null) "Also in your Google Drive." else "Saved on this phone.", 13, color = p.sub)
+    Preview(m, d)
+    Actions("Open in another app", !m.busy, { m.openDocument(d) }, { m.deleteDocument(d) })
 }

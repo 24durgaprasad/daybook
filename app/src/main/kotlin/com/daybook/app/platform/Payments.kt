@@ -24,5 +24,6 @@ class PaymentListener : NotificationListenerService() {
             extras.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: extras.getCharSequence(Notification.EXTRA_TEXT),
         ).joinToString(". ")
         core.payment(text, name in messaging, clock())
+        DayWidget.refresh(this)
     }
 }

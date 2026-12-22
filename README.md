@@ -25,7 +25,7 @@ and `DAYBOOK_KEY_ALIAS` are set.
 4. Add the home screen widget from Settings.
 5. Exempt the app from battery optimisation so reminders and steps keep working.
 
-Documents need a Google Cloud OAuth client of type Android for `com.daybook.app` with your signing key's SHA-1,
+Documents stay on the phone. Backing them up to Google Drive is optional and needs a Google Cloud OAuth client of type Android for `com.daybook.app` with your signing key's SHA-1,
 the Drive API enabled and the `drive.file` scope.
 
 ## Server

@@ -8,7 +8,7 @@ Draft. Have it checked before offering the app to other people.
 
 **Sent to AI providers:** notes the on-phone rules cannot read, and voice recordings, go to Groq. If Groq fails, a note with no numbers or money words may go to Google Gemini.
 
-**Documents:** files go from your phone straight to your own Google Drive. Daybook can see only the files it created. They never pass through our server.
+**Documents:** files and card photos are saved on your phone, unencrypted, in storage other apps cannot read. They are not in the account backup and never pass through our server. If you connect Google Drive, copies go straight to your own Drive, where Daybook can see only the files it created.
 
 **Payment notifications:** read only if you turn it on. Only the amount and payee are kept.
 

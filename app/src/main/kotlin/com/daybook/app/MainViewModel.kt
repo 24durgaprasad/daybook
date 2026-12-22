@@ -1,5 +1,6 @@
 package com.daybook.app
 
+import com.daybook.app.platform.DayWidget
 import android.content.ClipData
 import uniffi.daybook_core.Card
 import android.app.Application
@@ -123,6 +124,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         name = core.profile().name
         photo = core.setting("profile_photo")
         phoneEvents = PhoneCalendar.upcoming(getApplication())
+        viewModelScope.launch(Dispatchers.IO) { runCatching { DayWidget.refresh(getApplication()) } }
     }
 
     /** Called whenever the app comes to the front. */
@@ -156,11 +158,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         changed()
     }
 
+    /** A Drive token only if Drive is already connected. Never shows Google's screen. */
+    private suspend fun quietToken(): String? =
+        runCatching { Drive.authorize(getApplication()) }.getOrNull()?.takeUnless { it.hasResolution() }?.accessToken
+
+    /** The file to preview, or null when it is only in a Drive this phone is not connected to. */
+    suspend fun previewFile(d: Document): java.io.File? {
+        val app = getApplication<Application>()
+        Drive.local(app, d)?.let { return it }
+        if (d.driveId == null) return null
+        val token = quietToken() ?: return null
+        return io { Drive.fetch(app, token, d) }.getOrNull()
+    }
+
+    /** Asks for Drive, because the person tapped a button to get this file back. */
+    fun getFromDrive(d: Document) = withDrive { token -> io { Drive.fetch(getApplication(), token, d) }.getOrThrow() }
+
     private suspend fun uploadQuietly() {
         val app = getApplication<Application>()
-        val token = runCatching { Drive.authorize(app) }.getOrNull()?.takeUnless { it.hasResolution() }?.accessToken ?: return
-        io { Drive.uploadPending(app, token) }
-        changed()
+        val token = quietToken() ?: return
+        if ((io { Drive.uploadPending(app, token) }.getOrNull() ?: 0) > 0) changed()
     }
 
     /** Runs the action with a Drive token, asking for permission first if needed. */
@@ -203,7 +220,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun addDocument(uri: Uri, entryId: Long?) {
         viewModelScope.launch {
             io { Drive.keep(getApplication(), uri, entryId) }
-                .onSuccess { changed(); connectDrive() }
+                .onSuccess { changed(); uploadQuietly() }
                 .onFailure { toast(it.message ?: "Could not read that file") }
         }
     }
@@ -221,7 +238,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }.onSuccess {
                 sheet = null
                 changed()
-                if (front != null || back != null) connectDrive()
+                if (front != null || back != null) uploadQuietly()
             }.onFailure { toast(it.message ?: "Could not save the card") }
             busy = false
         }
@@ -231,7 +248,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val photos = life.documents.filter { it.id == card.front || it.id == card.back }
         fun forget() {
             photos.forEach { d ->
-                d.path?.let { java.io.File(it).delete() }
+                Drive.forgetLocal(getApplication(), d)
                 core.deleteDocument(d.id)
             }
             core.deleteCard(card.id)
@@ -239,8 +256,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             changed()
         }
         val uploaded = photos.mapNotNull { it.driveId }
-        if (uploaded.isEmpty()) forget()
-        else withDrive { token -> io { uploaded.forEach { Drive.delete(token, it) } }.getOrThrow(); forget() }
+        forget()
+        removeFromDrive(uploaded)
+    }
+
+    /** Clears Drive copies if connected; otherwise says they are still there. */
+    private fun removeFromDrive(ids: List<String>) {
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            val token = quietToken()
+            val gone = token != null && io { ids.forEach { Drive.delete(token, it) } }.isSuccess
+            if (!gone) toast("Deleted here. A copy is still in your Google Drive.")
+        }
     }
 
     /** Sends a card's photos to another app. */
@@ -256,7 +283,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             share.clipData = ClipData.newRawUri("", uris.first()).apply { uris.drop(1).forEach { addItem(ClipData.Item(it)) } }
             app.startActivity(Intent.createChooser(share, "Share ${card.name}").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
-        val local = photos.mapNotNull { d -> d.path?.let { java.io.File(it) }?.takeIf { it.exists() } }
+        val local = photos.mapNotNull { Drive.local(app, it) }
         if (local.size == photos.size) send(local)
         else withDrive { token -> send(io { photos.map { Drive.fetch(app, token, it) } }.getOrThrow()) }
     }
@@ -269,20 +296,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
             runCatching { app.startActivity(intent) }.onFailure { toast("No app on this phone opens that file") }
         }
-        val local = d.path?.let { java.io.File(it) }
-        if (local?.exists() == true) view(local)
+        val local = Drive.local(app, d)
+        if (local != null) view(local)
         else withDrive { token -> view(io { Drive.fetch(app, token, d) }.getOrThrow()) }
     }
 
     fun deleteDocument(d: Document) {
         fun forget() {
-            d.path?.let { java.io.File(it).delete() }
+            Drive.forgetLocal(getApplication(), d)
             core.deleteDocument(d.id)
             sheet = null
             changed()
         }
-        val id = d.driveId ?: return forget()
-        withDrive { token -> io { Drive.delete(token, id) }.getOrThrow(); forget() }
+        forget()
+        removeFromDrive(listOfNotNull(d.driveId))
     }
 
     private fun toast(text: String) = Toast.makeText(getApplication<Application>(), text, Toast.LENGTH_LONG).show()
@@ -351,7 +378,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Signs out only once the cloud has everything, then clears this phone. */
     fun signOut() {
         val app = getApplication<Application>()
-        if (life.documents.any { it.driveId == null }) return toast("Upload your waiting files to Drive first")
         upload?.cancel()
         viewModelScope.launch {
             io { if (Cloud.synced(app)) Cloud.upload(app, core.exportJson()) else error("not synced"); Cloud.signOut(app) }

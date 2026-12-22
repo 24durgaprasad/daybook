@@ -320,7 +320,7 @@ private fun Review(m: MainViewModel, n: Note) {
     Title("File this note")
     T(n.text.ifEmpty { "Voice note, not yet transcribed" }, 16, modifier = Modifier.padding(bottom = 12.dp))
     Field(amount, "Amount in ₹ (for an expense)", number = true) { amount = it }
-    listOf("expense" to "Expense", "work" to "Work", "event" to "Reminder in 1 hour", "goal" to "Goal", "note" to "Just a note").forEach { (kind, label) ->
+    listOf("expense" to "Expense", "work" to "Work", "event" to "Reminder in 1 hour", "note" to "Just a note").forEach { (kind, label) ->
         OutlinedButton(
             modifier = Modifier.fillMaxWidth(),
             enabled = kind != "expense" || amount.toDoubleOrNull() != null,
@@ -419,7 +419,7 @@ private fun SettingsSheet(m: MainViewModel) {
             T("Battery settings (let Daybook run)", 13)
         }
     }
-    Group("Budgets and goals") {
+    Group("Budget and walking") {
         var daily by remember { mutableStateOf((m.data.dailyBudget / 100).toString()) }
         var monthly by remember { mutableStateOf((m.data.monthlyBudget / 100).toString()) }
         var walk by remember { mutableStateOf((m.data.walkGoalM / 1000.0).toString()) }
@@ -447,10 +447,22 @@ private fun SettingsSheet(m: MainViewModel) {
         T("Your journal is backed up to your account after each change.", 12, color = p.sub)
         var confirmDelete by remember { mutableStateOf(false) }
         Row {
-            TextButton(onClick = { m.signOut() }) { T("Sign out", 13, 700) }
+            // Files never sent to Drive exist nowhere else, so signing out would lose them.
+            val onlyHere = m.life.documents.count { it.driveId == null }
+            var confirmOut by remember { mutableStateOf(false) }
+            TextButton(onClick = { if (onlyHere == 0 || confirmOut) m.signOut() else confirmOut = true }) {
+                T(if (confirmOut) "Tap again: $onlyHere files will be lost" else "Sign out", 13, 700)
+            }
             TextButton(onClick = { if (confirmDelete) m.deleteAccount() else confirmDelete = true }) {
                 T(if (confirmDelete) "Tap again to delete for good" else "Delete account", 13, color = p.accent)
             }
+        }
+    }
+    Group("Documents") {
+        val waiting = m.life.documents.count { it.driveId == null }
+        T("Files and card photos are saved on this phone, not in your account backup. Google Drive is optional and asks for your Google account once.", 12, color = p.sub)
+        OutlinedButton(enabled = !m.busy, onClick = { m.connectDrive() }) {
+            T(if (waiting > 0) "Back up $waiting to Google Drive" else "Connect Google Drive", 13, 700)
         }
     }
     Group("Backup file") {

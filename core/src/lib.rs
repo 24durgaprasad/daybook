@@ -236,9 +236,11 @@ fn file_items(db: &Connection, note_id: i64, items: &[parser::Item], clock: Cloc
                 params![clock.day(clock.now), i.amount],
             )?;
         }
+        // The app has no goals page, so a goal becomes a to-do rather than disappearing.
+        let (kind, amount) = if i.kind == "goal" { ("task", 0) } else { (i.kind, i.amount) };
         db.execute(
             "INSERT INTO entry(note_id,kind,title,amount,category,at,due,source) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
-            params![note_id, i.kind, i.title, i.amount, i.category, clock.now, i.due.map(|d| clock.epoch(d)), source],
+            params![note_id, kind, i.title, amount, i.category, clock.now, i.due.map(|d| clock.epoch(d)), source],
         )?;
     }
     Ok(())
@@ -715,7 +717,7 @@ mod tests {
         let b = book();
         b.import_json(json).unwrap();
         assert!(b.import_json("{broken".into()).is_err());
-        assert_eq!(b.snapshot(CLOCK).unwrap().goals[0].amount, 50000);
+        assert_eq!(b.snapshot(CLOCK).unwrap().tasks.len(), 1);
     }
 
     #[test]

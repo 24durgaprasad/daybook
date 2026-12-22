@@ -1,0 +1,70 @@
+<!doctype html>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Daybook widgets: pick what you like</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font:14px Inter,system-ui,sans-serif;color:#f5f5f7;background:#0c0d12;padding:26px 26px 110px}
+h1{font-size:24px}header p{color:#9b9ba4;margin:6px 0 16px;max-width:760px;line-height:1.5}
+.ctl{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:24px}
+.ctl label{background:#1b1c23;border-radius:14px;padding:8px 14px;font-size:12px;color:#9b9ba4;display:flex;gap:8px;align-items:center}
+.ctl input[type=number]{width:74px;background:#0c0d12;border:1px solid #33343d;border-radius:8px;color:#fff;padding:5px 7px;font:inherit}
+main{display:grid;grid-template-columns:repeat(auto-fill,minmax(390px,1fr));gap:22px}
+article{background:linear-gradient(150deg,#3b4a63,#6d5a72 55%,#a4705f);border-radius:28px;padding:18px;display:flex;flex-direction:column;gap:14px}
+body.lightwall article{background:linear-gradient(150deg,#cfe0f2,#e9d8e6 55%,#f6dcc8)}
+.head{display:flex;justify-content:space-between;align-items:center;background:#0c0d12d9;border-radius:16px;padding:10px 14px}
+.head b{display:block;font-size:15px}.head span{color:#a8a8b0;font-size:12px}
+.pick{border:0;border-radius:99px;padding:8px 16px;background:#2b2c35;color:#fff;font:700 12px inherit;cursor:pointer}
+.on .pick{background:#30d158;color:#04230d}.on{outline:3px solid #30d158}
+.stage{flex:1;display:grid;place-items:center;min-height:190px}
+.w{border-radius:26px;padding:16px;box-shadow:0 10px 30px #0005;overflow:hidden;position:relative}
+.s{width:170px;height:170px}.m{width:354px;height:170px}.t{width:354px;height:76px}.l{width:354px;height:250px}
+.dark{background:#17171a;color:#fff}.k{font-size:11px;font-weight:700;letter-spacing:.6px;opacity:.65}
+.big{font-size:30px;font-weight:800;letter-spacing:-1px;line-height:1.1}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.bar{height:8px;border-radius:9px;background:#ffffff26;overflow:hidden}.bar i{display:block;height:100%;border-radius:9px}
+svg{display:block}
+.add{border-radius:99px;display:grid;place-items:center;font-weight:800}
+footer{position:fixed;left:0;right:0;bottom:0;background:#1b1c23f2;padding:16px 26px;display:flex;gap:14px;align-items:center;border-top:1px solid #33343d}
+footer b{flex:1}
+</style>
+<header><h1>Daybook widgets</h1>
+<p>Tap <b>Pick</b> on every widget you want. These numbers are samples: change them below and every widget redraws. In the app they come from your own entries.</p>
+<div class="ctl">
+<label>Steps <input type="number" id="steps" value="6240"></label><label>Spent today ₹ <input type="number" id="spent" value="420"></label>
+<label>Daily limit ₹ <input type="number" id="limit" value="600"></label><label>Left this month ₹ <input type="number" id="left" value="9260"></label>
+<label>Monthly ₹ <input type="number" id="month" value="25000"></label><label>Tasks done <input type="number" id="done" value="2"></label>
+<label>Tasks <input type="number" id="total" value="5"></label><label><input type="checkbox" id="wall"> Light wallpaper</label></div></header>
+<main id="main"></main>
+<footer><b id="chosen">Nothing picked yet</b></footer>
+<script>
+const $=i=>document.getElementById(i),n=i=>Math.max(0,+$(i).value||0),rs=v=>"₹"+Math.round(v).toLocaleString("en-IN"),cl=v=>Math.min(1,Math.max(0,v||0));
+const ring=(r,f,c,w,m=60)=>{const L=2*Math.PI*r;return `<circle cx="${m}" cy="${m}" r="${r}" fill="none" stroke="${c}33" stroke-width="${w}"/><circle cx="${m}" cy="${m}" r="${r}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-dasharray="${L*cl(f)} ${L}" transform="rotate(-90 ${m} ${m})"/>`};
+const week=[180,540,90,610,320,250],days=["W","T","F","S","S","M","T"],tasks=["Pay phone EMI","Call the bank","Renew passport","Buy medicines","Send invoice"];
+const D=()=>{const st=n("steps"),sp=n("spent"),li=n("limit"),le=n("left"),mo=n("month"),dn=n("done"),to=n("total"),km=st*.74/1000,go=5;
+const bars=[...week,sp],mx=Math.max(...bars,1);
+return [
+["Rings","Small · walk, spending and tasks at a glance",`<div class="w s dark" style="display:grid;place-items:center;background:#000"><svg width="140" height="140" viewBox="0 0 120 120">${ring(52,km/go,"#fa114f",11)}${ring(39,sp/li,"#a6f03c",11)}${ring(26,dn/to,"#00d9ff",11)}</svg></div>`],
+["Money left","Small · what remains this month",`<div class="w s" style="background:linear-gradient(145deg,#0a84ff,#3b2bd0);color:#fff;display:flex;flex-direction:column;justify-content:space-between"><div class="k">LEFT THIS MONTH</div><div><div class="big">${rs(le)}</div><div style="font-size:12px;opacity:.8;margin:4px 0 12px">of ${rs(mo)}</div><div class="bar"><i style="width:${cl(le/mo)*100}%;background:#fff"></i></div></div></div>`],
+["Step dial","Small · steps with your goal around them",`<div class="w s" style="background:#0f2a1d;color:#d8ffe6;display:grid;place-items:center"><svg width="138" height="138" viewBox="0 0 120 120">${ring(52,km/go,"#30d158",9)}<text x="60" y="62" text-anchor="middle" fill="#fff" font-size="23" font-weight="800">${st.toLocaleString("en-IN")}</text><text x="60" y="79" text-anchor="middle" fill="#8fd6a8" font-size="11">${km.toFixed(1)} of ${go} km</text></svg></div>`],
+["Habit streak","Small · dots for the last weeks",`<div class="w s" style="background:linear-gradient(145deg,#ff9f0a,#ff375f);color:#fff;display:flex;flex-direction:column;justify-content:space-between"><div><div class="big">12 days</div><div style="font-size:12px;opacity:.9">Morning walk</div></div><div style="display:grid;grid-template-columns:repeat(7,1fr);gap:6px">${Array.from({length:21},(_,i)=>`<i style="aspect-ratio:1;border-radius:50%;background:${i>8||i%4?"#fff":"#ffffff45"}"></i>`).join("")}</div></div>`],
+["Day strip","Slim · one row, with a quick add button",`<div class="w t dark row" style="border-radius:38px;padding:12px 14px 12px 24px"><div><b style="font-size:18px">${st.toLocaleString("en-IN")}</b><div class="k">STEPS</div></div><div><b style="font-size:18px">${rs(sp)}</b><div class="k">SPENT</div></div><div><b style="font-size:18px">${dn}/${to}</b><div class="k">TASKS</div></div><div class="add" style="width:50px;height:50px;background:#a6f03c;color:#000;font-size:26px">+</div></div>`],
+["Quick add","Slim · one tap to speak or add something",`<div class="w t row" style="background:#fffdf9;color:#2a241d;border-radius:38px;padding:12px">${[["Speak","#c2562f"],["Expense","#3d6b52"],["Task","#5b5387"],["Card","#b7791f"]].map(([a,c])=>`<div class="add" style="flex:1;height:52px;background:${c}1f;color:${c};font-size:13px">${a}</div>`).join("")}</div>`],
+["Bento","Medium · everything in tiles",`<div class="w m" style="background:none;box-shadow:none;padding:0;display:grid;grid-template-columns:1.25fr 1fr 1fr;grid-template-rows:1fr 1fr;gap:8px">
+<div style="grid-row:1/3;border-radius:24px;padding:15px;background:linear-gradient(150deg,#30b158,#00606e);display:flex;flex-direction:column;justify-content:space-between"><div class="k">WALK</div><div><div class="big">${km.toFixed(1)}</div><div style="font-size:12px;opacity:.85">of ${go} km</div><div class="bar" style="margin-top:9px"><i style="width:${cl(km/go)*100}%;background:#fff"></i></div></div></div>
+<div style="grid-column:2/4;border-radius:24px;padding:13px 15px;background:#17171a"><div class="k">LEFT THIS MONTH</div><div style="font-size:23px;font-weight:800">${rs(le)}</div></div>
+<div style="border-radius:24px;padding:12px 14px;background:linear-gradient(145deg,#ff9f0a,#ff375f)"><div class="k">TODAY</div><b style="font-size:17px">${rs(sp)}</b></div>
+<div style="border-radius:24px;padding:12px 14px;background:linear-gradient(145deg,#bf5af2,#4b3bd6)"><div class="k">TASKS</div><b style="font-size:17px">${dn}/${to}</b></div></div>`],
+["Spending week","Medium · seven days of spending",`<div class="w m dark"><div class="row"><div><div class="k">SPENT TODAY</div><div class="big">${rs(sp)}</div></div><div style="text-align:right;font-size:12px;color:${sp>li?"#ff453a":"#30d158"};font-weight:700">${sp>li?rs(sp-li)+" over":rs(li-sp)+" to spare"}</div></div><div style="display:flex;gap:10px;align-items:flex-end;height:78px;margin-top:8px">${bars.map((v,i)=>`<div style="flex:1;text-align:center;font-size:10px;color:#98989f"><div style="height:${Math.max(4,v/mx*58)}px;border-radius:7px;margin-bottom:5px;background:${i===6?"#0a84ff":"#0a84ff55"}"></div>${days[i]}</div>`).join("")}</div></div>`],
+["Journal","Medium · your day as a sentence",`<div class="w m" style="background:#f6f1e9;color:#2a241d;font-family:Fraunces,Georgia,serif;display:flex;flex-direction:column;justify-content:space-between"><div style="font:700 11px Inter,system-ui;color:#c2562f">TUESDAY, 22 DECEMBER</div><div style="font-size:21px;line-height:1.45">You walked <mark style="background:#c2562f2b;color:inherit">${km.toFixed(1)} km</mark>, spent <mark style="background:#c2562f2b;color:inherit">${rs(sp)}</mark> and finished <mark style="background:#c2562f2b;color:inherit">${dn} thing${dn===1?"":"s"}</mark>.</div><div style="font:12px Inter,system-ui;color:#8a7c68">Next: Dentist, Fri 5:00 pm</div></div>`],
+["Next up","Medium · today beside what is coming",`<div class="w m" style="background:#fff;color:#111;display:flex;gap:16px"><div style="width:92px"><div style="color:#ff3b30;font-weight:700;font-size:13px">TUE</div><div style="font-size:48px;font-weight:300;line-height:1.05">22</div><div style="font-size:12px;color:#8a8a8e;margin-top:10px">${to-dn>0?to-dn:0} to do</div></div><div style="flex:1;display:grid;gap:8px">${[["Team call","4:00 pm","#007aff"],["Dentist","Fri 5:00 pm","#ff9500"],["Christmas","All day, Fri","#34c759"]].map(([a,b,c])=>`<div style="border-left:4px solid ${c};background:${c}14;border-radius:8px;padding:5px 10px"><b style="font-size:13px">${a}</b><div style="font-size:11px;color:#77777d">${b}</div></div>`).join("")}</div></div>`],
+["To-do list","Large · tick tasks without opening the app",`<div class="w l dark"><div class="row" style="margin-bottom:10px"><div><b style="font-size:18px">To do</b> <span style="color:#98989f">${dn} of ${to}</span></div><div class="add" style="width:34px;height:34px;background:#0a84ff;font-size:20px">+</div></div>${tasks.slice(0,Math.min(5,to)).map((t,i)=>`<div style="display:flex;gap:12px;align-items:center;padding:7px 0;${i<dn?"opacity:.45;text-decoration:line-through":""}"><i style="width:20px;height:20px;border-radius:50%;border:2px solid #0a84ff;background:${i<dn?"#0a84ff":"none"}"></i>${t}</div>`).join("")||'<p style="color:#98989f">Nothing to do.</p>'}</div>`],
+["Full dashboard","Large · rings, money, week and next event",`<div class="w l" style="background:linear-gradient(160deg,#1a1f3a,#0b0c14);color:#fff"><div class="row"><svg width="112" height="112" viewBox="0 0 120 120">${ring(52,km/go,"#fa114f",10)}${ring(40,sp/li,"#a6f03c",10)}${ring(28,dn/to,"#00d9ff",10)}</svg><div style="flex:1;display:grid;gap:7px">${[["Walk",km.toFixed(1)+" km","#fa114f"],["Spent",rs(sp),"#a6f03c"],["Tasks",dn+" of "+to,"#00d9ff"]].map(([a,b,c])=>`<div class="row"><span style="color:${c};font-weight:700">${a}</span><b>${b}</b></div>`).join("")}</div></div><div class="row" style="margin-top:14px;background:#ffffff12;border-radius:16px;padding:11px 14px"><span class="k">LEFT THIS MONTH</span><b style="font-size:18px">${rs(le)}</b></div><div class="row" style="margin-top:8px;background:#ffffff12;border-radius:16px;padding:11px 14px"><span class="k">NEXT</span><b>Dentist, Fri 5:00 pm</b></div></div>`]
+]};
+const picked=new Set();
+function draw(){document.body.classList.toggle("lightwall",$("wall").checked);
+$("main").innerHTML=D().map(([a,b,h],i)=>`<article class="${picked.has(i)?"on":""}"><div class="head"><div><b>${i+1} · ${a}</b><span>${b}</span></div><button class="pick" data-i="${i}">${picked.has(i)?"Picked":"Pick"}</button></div><div class="stage">${h}</div></article>`).join("");
+$("chosen").textContent=picked.size?"Your picks: "+[...picked].sort((a,b)=>a-b).map(i=>i+1+" "+D()[i][0]).join(", "):"Nothing picked yet"}
+document.querySelector(".ctl").addEventListener("input",draw);
+$("main").addEventListener("click",e=>{const b=e.target.closest(".pick");if(!b)return;const i=+b.dataset.i;picked.has(i)?picked.delete(i):picked.add(i);draw()});
+draw();
+</script>
