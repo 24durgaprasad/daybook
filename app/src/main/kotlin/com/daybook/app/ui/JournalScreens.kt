@@ -232,6 +232,7 @@ fun JournalPlan(m: MainViewModel) {
     val month = at("yyyyMM", now)
     val items = (s.upcoming.map { Triple(it.due!!, it.title, it) } + m.phoneEvents.map { Triple(it.at, it.title, null) })
         .sortedBy { it.first }
+    val allDay = m.phoneEvents.filter { it.allDay }.map { it.at to it.title }.toSet()
     val marked = items.filter { at("yyyyMM", it.first) == month }.map { at("d", it.first).toInt() }.toSet()
     val length = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
     cal.set(Calendar.DAY_OF_MONTH, 1)
@@ -266,7 +267,8 @@ fun JournalPlan(m: MainViewModel) {
             Spacer(Modifier.width(14.dp))
             Column {
                 T(title, 16, 600, family = p.heading)
-                T(time(due) + if (entry == null) " · phone calendar" else "", 12, color = p.sub)
+                val at = if (entry == null && (due to title) in allDay) "All day" else time(due)
+                T(at + if (entry == null) " · phone calendar" else "", 12, color = p.sub)
             }
         }
     }
