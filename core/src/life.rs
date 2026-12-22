@@ -13,6 +13,8 @@ CREATE TABLE IF NOT EXISTS subscription(id INTEGER PRIMARY KEY, name TEXT NOT NU
   cycle TEXT NOT NULL, next_due INTEGER NOT NULL, anchor INTEGER NOT NULL, remind_days INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS document(id INTEGER PRIMARY KEY, name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL,
   added INTEGER NOT NULL, drive_id TEXT, path TEXT, entry_id INTEGER);
+CREATE TABLE IF NOT EXISTS card(id INTEGER PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, holder TEXT NOT NULL,
+  number TEXT NOT NULL, expiry TEXT NOT NULL, color INTEGER NOT NULL, front INTEGER, back INTEGER);
 ";
 
 fn date(day: i64) -> NaiveDate {
@@ -86,6 +88,22 @@ pub struct Document {
     pub entry_id: Option<i64>,
 }
 
+/// A saved card such as an ID or insurance. The number arrives already encrypted by the phone.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+pub struct Card {
+    /// 0 for a card not yet saved.
+    pub id: i64,
+    pub name: String,
+    pub kind: String,
+    pub holder: String,
+    pub number: String,
+    pub expiry: String,
+    pub color: i64,
+    /// Documents holding the photos.
+    pub front: Option<i64>,
+    pub back: Option<i64>,
+}
+
 #[derive(Debug, Clone, Default, uniffi::Record)]
 pub struct Profile {
     pub name: String,
@@ -141,6 +159,7 @@ pub struct Life {
     pub subscriptions: Vec<Subscription>,
     pub monthly_commitments: i64,
     pub documents: Vec<Document>,
+    pub cards: Vec<Card>,
     pub insight: Insight,
 }
 
@@ -188,6 +207,26 @@ pub(crate) fn subscriptions(db: &Connection, clock: Clock) -> Result<Vec<Subscri
                 remind_days: r.get(6)?,
                 days_left: next_due - today,
                 due_at: clock.day_start(next_due) + 43_200,
+            })
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(out)
+}
+
+pub(crate) fn cards(db: &Connection) -> Result<Vec<Card>> {
+    let mut s = db.prepare("SELECT id,name,kind,holder,number,expiry,color,front,back FROM card ORDER BY id")?;
+    let out = s
+        .query_map([], |r| {
+            Ok(Card {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                kind: r.get(2)?,
+                holder: r.get(3)?,
+                number: r.get(4)?,
+                expiry: r.get(5)?,
+                color: r.get(6)?,
+                front: r.get(7)?,
+                back: r.get(8)?,
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
@@ -265,6 +304,7 @@ impl Daybook {
             monthly_commitments: subscriptions.iter().map(|s| monthly_share(s.amount, &s.cycle)).sum(),
             subscriptions,
             documents: documents(&db)?,
+            cards: cards(&db)?,
             insight: insight(&db, clock)?,
         })
     }
@@ -500,12 +540,13 @@ impl Daybook {
     }
 
     /// A file picked on the phone, waiting to go to Drive.
-    pub fn add_document(&self, name: String, mime: String, size: i64, path: String, entry_id: Option<i64>, clock: Clock) -> Result<()> {
-        self.db.lock().unwrap().execute(
+    pub fn add_document(&self, name: String, mime: String, size: i64, path: String, entry_id: Option<i64>, clock: Clock) -> Result<i64> {
+        let db = self.db.lock().unwrap();
+        db.execute(
             "INSERT INTO document(name,mime,size,added,path,entry_id) VALUES(?1,?2,?3,?4,?5,?6)",
             params![name, mime, size, clock.now, path, entry_id],
         )?;
-        Ok(())
+        Ok(db.last_insert_rowid())
     }
 
     pub fn document_uploaded(&self, id: i64, drive_id: String) -> Result<()> {
@@ -518,6 +559,23 @@ impl Daybook {
 
     pub fn delete_document(&self, id: i64) -> Result<()> {
         self.db.lock().unwrap().execute("DELETE FROM document WHERE id=?1", [id])?;
+        Ok(())
+    }
+
+    pub fn save_card(&self, c: Card) -> Result<()> {
+        if c.name.trim().is_empty() {
+            return Ok(());
+        }
+        self.db.lock().unwrap().execute(
+            "INSERT OR REPLACE INTO card(id,name,kind,holder,number,expiry,color,front,back)
+             VALUES(NULLIF(?1,0),?2,?3,?4,?5,?6,?7,?8,?9)",
+            params![c.id, c.name.trim(), c.kind, c.holder.trim(), c.number, c.expiry.trim(), c.color, c.front, c.back],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_card(&self, id: i64) -> Result<()> {
+        self.db.lock().unwrap().execute("DELETE FROM card WHERE id=?1", [id])?;
         Ok(())
     }
 
@@ -736,6 +794,25 @@ mod tests {
         assert_eq!((day.spent, day.entries.len()), (200, 1));
         let all = b.ledger(0, later(1).now).unwrap();
         assert_eq!((all.spent, all.received, all.categories[0].name.as_str()), (600, 900, "bills"));
+    }
+
+    #[test]
+    fn saved_cards_survive_a_backup() {
+        let b = book();
+        let mut c = Card { id: 0, name: "Aadhaar card".into(), kind: "Identity".into(), holder: "A".into(),
+            number: "sealed".into(), expiry: "".into(), color: 1, front: None, back: None };
+        b.save_card(c.clone()).unwrap();
+        c.id = b.life(CLOCK).unwrap().cards[0].id;
+        c.name = "Aadhaar".into();
+        b.save_card(c.clone()).unwrap();
+        let copy = book();
+        assert!(copy.is_empty().unwrap());
+        copy.import_json(b.export_json().unwrap()).unwrap();
+        let cards = copy.life(CLOCK).unwrap().cards;
+        assert_eq!((cards.len(), cards[0].name.as_str(), cards[0].number.as_str()), (1, "Aadhaar", "sealed"));
+        assert!(!copy.is_empty().unwrap());
+        copy.delete_card(c.id).unwrap();
+        assert!(copy.life(CLOCK).unwrap().cards.is_empty());
     }
 
     #[test]

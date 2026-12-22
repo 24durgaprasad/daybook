@@ -1,0 +1,126 @@
+<!doctype html>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Daybook card wallet: four designs</title>
+<style>
+:root{--bg:#0b0b0e;--screen:#000;--panel:#1c1c1e;--text:#f5f5f7;--sub:#98989f;--line:#2c2c2e;--accent:#0a84ff}
+body.light{--bg:#dfe0e6;--screen:#f2f2f7;--panel:#fff;--text:#111;--sub:#77777d;--line:#e2e2e8;--accent:#007aff}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font:14px Inter,system-ui,sans-serif;padding:26px}
+header{display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin-bottom:22px}
+h1{font-size:22px}header p{color:var(--sub);flex:1;min-width:240px}
+button{font:inherit;cursor:pointer;border:0;border-radius:99px;background:var(--panel);color:var(--text);padding:9px 16px}
+main{display:flex;gap:26px;flex-wrap:wrap;justify-content:center}
+section{width:340px}
+h2{font-size:16px;margin-bottom:4px}section>p{color:var(--sub);font-size:12px;min-height:48px}
+.phone{height:680px;background:var(--screen);border:8px solid #222;border-radius:46px;overflow:hidden;position:relative;margin-top:8px}
+.scroll{position:absolute;inset:0;overflow:auto;padding:30px 18px 90px;scrollbar-width:none}
+.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px}
+.top b{font-size:30px}
+.plus{width:38px;height:38px;padding:0;font-size:22px;background:var(--accent);color:#fff}
+.card{border-radius:20px;color:#fff;padding:18px;height:184px;position:relative;overflow:hidden;box-shadow:0 10px 26px #0006;cursor:pointer;display:flex;flex-direction:column;justify-content:space-between;user-select:none}
+.card:after{content:"";position:absolute;width:260px;height:260px;border-radius:50%;background:#ffffff14;right:-90px;top:-130px}
+.card .k{font-size:10px;letter-spacing:2px;opacity:.8}.card .n{font-size:19px;font-weight:700}
+.card .num{font:600 18px ui-monospace,monospace;letter-spacing:1px;white-space:nowrap;font-size:16px}
+.row{display:flex;justify-content:space-between;align-items:flex-end;gap:10px;position:relative;z-index:1}
+.eye{background:#ffffff2e;color:#fff;padding:5px 12px;font-size:12px}
+.g0{background:linear-gradient(135deg,#ff9f0a,#ff375f)}.g1{background:linear-gradient(135deg,#32ade6,#0a47c2)}
+.g2{background:linear-gradient(135deg,#bf5af2,#4b3bd6)}.g3{background:linear-gradient(135deg,#30b158,#00606e)}
+.g4{background:linear-gradient(135deg,#4a4a52,#17171b)}
+/* A: stack */
+.stack{position:relative}.stack .card{position:absolute;left:0;right:0;transition:top .45s cubic-bezier(.2,.9,.3,1.1),transform .45s}
+.detail{margin-top:14px;background:var(--panel);border-radius:18px;padding:6px 16px;display:none}
+.line{display:flex;justify-content:space-between;padding:11px 0;border-bottom:1px solid var(--line)}.line:last-child{border:0}.line span{color:var(--sub)}
+.acts{display:flex;gap:8px;margin-top:12px}.acts button{flex:1}
+/* B: flip */
+.flip{perspective:1000px;margin-bottom:14px}.in{position:relative;height:184px;transition:transform .7s;transform-style:preserve-3d;transform:rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg))}
+.flip.on .in{transform:rotateY(180deg)}
+.face{position:absolute;inset:0;backface-visibility:hidden;-webkit-backface-visibility:hidden}
+.back{transform:rotateY(180deg)}
+.shine{position:absolute;inset:0;border-radius:20px;z-index:2;pointer-events:none;mix-blend-mode:overlay;background:linear-gradient(115deg,transparent 30%,#fff9 45%,#7ff8 52%,#f7f8 60%,transparent 72%);background-size:250% 100%;background-position:var(--x,120%) 0;transition:background-position .15s}
+.photo{flex:1;border:1.5px dashed #fff8;border-radius:12px;display:grid;place-items:center;font-size:12px;margin:8px 0;position:relative;z-index:1}
+/* C: deck */
+.deck{display:flex;gap:14px;overflow-x:auto;scroll-snap-type:x mandatory;margin:0 -18px;padding:8px 40px 18px;scrollbar-width:none}
+.deck .card{flex:0 0 228px;height:350px;scroll-snap-align:center;transition:transform .3s,opacity .3s}
+.dots{display:flex;gap:6px;justify-content:center;margin-bottom:12px}.dots i{width:6px;height:6px;border-radius:9px;background:var(--line);transition:.3s}.dots i.on{width:18px;background:var(--accent)}
+/* D: shelf */
+.chips{display:flex;gap:8px;margin-bottom:12px;overflow:auto}.chips button{padding:6px 14px;font-size:12px}.chips .on{background:var(--accent);color:#fff}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.grid .card{height:128px;padding:13px;border-radius:16px}
+.grid .n{font-size:14px}.grid .num{font-size:12px;letter-spacing:1px}
+.grid .wide{grid-column:1/-1;height:184px}
+/* add sheet */
+.sheet{position:absolute;left:0;right:0;bottom:0;background:var(--panel);border-radius:28px 28px 0 0;padding:20px;transform:translateY(105%);transition:.4s;z-index:20;box-shadow:0 -14px 40px #0008}
+.sheet.on{transform:none}.sheet h3{margin-bottom:12px}
+input{width:100%;background:transparent;border:1px solid var(--line);border-radius:14px;padding:12px;color:var(--text);font:inherit;margin-bottom:10px}
+.two{display:flex;gap:10px;margin-bottom:10px}.two div{flex:1;border:1.5px dashed var(--sub);border-radius:14px;height:76px;display:grid;place-items:center;color:var(--sub);font-size:12px}
+.colors{display:flex;gap:10px;margin:4px 0 14px}.colors i{width:28px;height:28px;border-radius:9px;cursor:pointer;border:2px solid transparent}.colors i.on{border-color:var(--text)}
+.save{width:100%;background:var(--accent);color:#fff;font-weight:700;padding:13px}
+</style>
+<header><h1>Card wallet</h1><p>Tap the cards. Every name and number here is made up. “Show” reveals a number, and + adds a card with your own name for it.</p><button id="mode">Light / dark</button></header>
+<main>
+<section><h2>A · Wallet stack</h2><p>Cards overlap like a real wallet. Tap one and it comes to the top with its details below.</p><div class="phone" data-d="a"></div></section>
+<section><h2>B · Flip and shine</h2><p>Full cards with a moving shine. Tap to flip and see the photo of the back. Move your mouse over one.</p><div class="phone" data-d="b"></div></section>
+<section><h2>C · Swipe deck</h2><p>One tall card at a time, swiped sideways (scroll or drag). Good for showing a card to someone.</p><div class="phone" data-d="c"></div></section>
+<section><h2>D · Shelf</h2><p>Small tiles in a grid with filters. Fits the most cards on screen. Tap a tile to enlarge it.</p><div class="phone" data-d="d"></div></section>
+</main>
+<script>
+const cards=[
+ {n:"Aadhaar card",t:"Identity",num:"0000 0000 4821",g:0,exp:"No expiry"},
+ {n:"PAN card",t:"Identity",num:"ABCDE0000F",g:1,exp:"No expiry"},
+ {n:"Driving licence",t:"Vehicle",num:"XX00 0000 0007719",g:2,exp:"Mar 2031"},
+ {n:"Health insurance",t:"Health",num:"HLT-0000-3306",g:3,exp:"Aug 2027"},
+ {n:"College ID",t:"Other",num:"CLG-000-0152",g:4,exp:"May 2027"}];
+const mask=s=>s.slice(0,-4).replace(/[A-Z0-9]/gi,"•")+s.slice(-4);
+const face=(c,cls="")=>`<div class="card g${c.g} ${cls}" data-i="${cards.indexOf(c)}"><div class="row"><div><div class="k">${c.t.toUpperCase()}</div><div class="n">${c.n}</div></div></div>
+<div class="row"><div><div class="num" data-num="${c.num}">${mask(c.num)}</div><div class="k" style="margin-top:6px">SAMPLE NAME · ${c.exp.toUpperCase()}</div></div><button class="eye">Show</button></div></div>`;
+const head=`<div class="top"><b>Cards</b><button class="plus" aria-label="Add card">+</button></div>`;
+const sheet=`<div class="sheet"><h3>Add a card</h3><input class="name" placeholder="Name, e.g. Aadhaar card"><input class="no" placeholder="Card number (optional)"><div class="two"><div>+ Front photo</div><div>+ Back photo</div></div><div class="colors">${[0,1,2,3,4].map(i=>`<i class="g${i}${i?"":" on"}" data-g="${i}"></i>`).join("")}</div><button class="save">Save card</button></div>`;
+const detail=c=>`<div class="line"><span>Name on card</span><b>Sample Name</b></div><div class="line"><span>Valid until</span><b>${c.exp}</b></div><div class="line"><span>Photos</span><b>Front and back</b></div><div class="acts"><button>Copy number</button><button>Open photo</button><button>Share</button></div><div style="height:8px"></div>`;
+let open={a:null,d:null},filter="All";
+function draw(p){
+ const d=p.dataset.d;let body="";
+ if(d==="a"){const sel=open.a;body=`<div class="stack">${cards.map(c=>face(c)).join("")}</div><div class="detail"></div>`;}
+ if(d==="b")body=cards.map(c=>`<div class="flip"><div class="in"><div class="face">${face(c)}<div class="shine"></div></div><div class="face back"><div class="card g${c.g}"><div class="k">${c.n.toUpperCase()} · BACK</div><div class="photo">Photo of the back</div><div class="row"><span class="k">TAP TO TURN OVER</span></div></div></div></div></div>`).join("");
+ if(d==="c")body=`<div class="deck">${cards.map(c=>face(c)).join("")}</div><div class="dots">${cards.map((_,i)=>`<i class="${i?"":"on"}"></i>`).join("")}</div><div class="detail" style="display:block">${detail(cards[0])}</div>`;
+ if(d==="d")body=`<div class="chips">${["All","Identity","Vehicle","Health","Other"].map(f=>`<button class="${f===filter?"on":""}">${f}</button>`).join("")}</div><div class="grid">${cards.filter(c=>filter==="All"||c.t===filter).map(c=>face(c,open.d===cards.indexOf(c)?"wide":"")).join("")}</div>`;
+ p.innerHTML=`<div class="scroll">${head}${body}</div>${sheet}`;
+ if(d==="a")place(p);
+ if(d==="c"){const k=p.querySelector(".deck"),look=()=>{const i=Math.min(cards.length-1,Math.max(0,Math.round(k.scrollLeft/242)));
+   p.querySelectorAll(".dots i").forEach((e,n)=>e.classList.toggle("on",n===i));
+   k.querySelectorAll(".card").forEach((e,n)=>{e.style.transform=`scale(${n===i?1:.9})`;e.style.opacity=n===i?1:.55});
+   p.querySelector(".detail").innerHTML=detail(cards[i]);};k.onscroll=look;look();}
+}
+function place(p){
+ const sel=open.a,els=[...p.querySelectorAll(".stack .card")];let k=0;
+ els.forEach((e,i)=>{e.style.zIndex=i;e.style.transform="none";
+  if(sel===null)e.style.top=i*64+"px";
+  else if(i===sel){e.style.top="0px";e.style.zIndex=50}
+  else{e.style.top=(440+k*16)+"px";e.style.transform=`scale(${.9+k*.02})`;k++}});
+ const det=p.querySelector(".detail");
+ p.querySelector(".stack").style.height=sel===null?(cards.length-1)*64+184+"px":"198px";
+ det.style.display=sel===null?"none":"block";if(sel!==null)det.innerHTML=detail(cards[sel]);
+ els.forEach((e,i)=>e.style.visibility=sel!==null&&i!==sel?"hidden":"visible");
+}
+document.querySelectorAll(".phone").forEach(p=>{
+ draw(p);
+ p.addEventListener("click",ev=>{
+  const t=ev.target,d=p.dataset.d,sh=p.querySelector(".sheet");
+  if(t.closest(".plus")){sh.classList.toggle("on");return}
+  if(t.closest(".colors i")){sh.querySelectorAll(".colors i").forEach(i=>i.classList.toggle("on",i===t));return}
+  if(t.closest(".save")){const n=sh.querySelector(".name").value.trim();if(!n){sh.querySelector(".name").focus();return}
+    cards.push({n:n.replace(/[<>&"]/g,""),t:"Other",num:sh.querySelector(".no").value.replace(/[<>&"]/g,"")||"0000 0000",g:+sh.querySelector(".colors .on").dataset.g,exp:"No expiry"});
+    filter="All";open={a:null,d:null};document.querySelectorAll(".phone").forEach(draw);return}
+  if(sh.classList.contains("on")){if(!t.closest(".sheet"))sh.classList.remove("on");return}
+  const eye=t.closest(".eye");
+  if(eye){const num=eye.closest(".card").querySelector(".num"),hidden=eye.textContent==="Show";num.textContent=hidden?num.dataset.num:mask(num.dataset.num);eye.textContent=hidden?"Hide":"Show";return}
+  const chip=t.closest(".chips button");if(chip){filter=chip.textContent;open.d=null;draw(p);return}
+  const c=t.closest(".card");if(!c)return;const i=+c.dataset.i;
+  if(d==="a"){open.a=open.a===i?null:i;place(p)}
+  if(d==="b")t.closest(".flip").classList.toggle("on");
+  if(d==="d"){open.d=open.d===i?null:i;p.querySelectorAll(".grid .card").forEach(e=>e.classList.toggle("wide",+e.dataset.i===open.d))}
+ });
+ if(p.dataset.d==="b"){p.addEventListener("pointermove",ev=>{const f=ev.target.closest(".flip");if(!f)return;const r=f.getBoundingClientRect(),x=(ev.clientX-r.left)/r.width,y=(ev.clientY-r.top)/r.height;
+   f.style.setProperty("--x",(100-x*100)+"%");if(!f.classList.contains("on")){f.style.setProperty("--ry",(x-.5)*10+"deg");f.style.setProperty("--rx",(.5-y)*10+"deg")}});
+  p.addEventListener("pointerout",ev=>{const f=ev.target.closest(".flip");if(f&&!f.contains(ev.relatedTarget))["--x","--rx","--ry"].forEach(k=>f.style.removeProperty(k))})}
+});
+mode.onclick=()=>document.body.classList.toggle("light");
+</script>

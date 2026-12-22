@@ -2,7 +2,7 @@
 
 Draft. Have it checked before offering the app to other people.
 
-**On your phone:** your journal, habits, subscriptions, card, profile photo and document list. The database is not encrypted by the app. An app lock is on when your phone has a screen lock. The home screen widget shows steps, spending and your next item even when the app is locked.
+**On your phone:** your journal, habits, subscriptions, card, profile photo and document list. Saved card numbers are encrypted with a key that stays on the phone. The database is not encrypted by the app. An app lock is on when your phone has a screen lock. The home screen widget shows steps, spending and your next item even when the app is locked.
 
 **On our server (Vercel, with a Neon database in Singapore):** your email, a hashed password, and backups of your journal, including your card, profile photo and document names. Backups are not end-to-end encrypted.
 

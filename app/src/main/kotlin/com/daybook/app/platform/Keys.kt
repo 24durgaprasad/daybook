@@ -30,20 +30,27 @@ object Keys {
 
     private fun prefs(c: Context) = c.getSharedPreferences("keys", Context.MODE_PRIVATE)
 
+    /** Encrypted text that only this phone can read back. */
+    fun seal(value: String): String {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, secret()) }
+        return Base64.encodeToString(cipher.iv + cipher.doFinal(value.trim().toByteArray()), Base64.NO_WRAP)
+    }
+
+    /** Null when it was sealed on another phone, or is not sealed text. */
+    fun unseal(sealed: String): String? = runCatching {
+        val data = Base64.decode(sealed, Base64.NO_WRAP)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, secret(), GCMParameterSpec(128, data, 0, 12))
+        String(cipher.doFinal(data, 12, data.size - 12))
+    }.getOrNull()
+
     fun set(c: Context, name: String, value: String) {
         if (value.isBlank()) {
             prefs(c).edit().remove(name).apply()
             return
         }
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, secret()) }
-        val data = cipher.iv + cipher.doFinal(value.trim().toByteArray())
-        prefs(c).edit().putString(name, Base64.encodeToString(data, Base64.NO_WRAP)).apply()
+        prefs(c).edit().putString(name, seal(value)).apply()
     }
 
-    fun get(c: Context, name: String): String? = runCatching {
-        val data = Base64.decode(prefs(c).getString(name, null) ?: return null, Base64.NO_WRAP)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, secret(), GCMParameterSpec(128, data, 0, 12))
-        String(cipher.doFinal(data, 12, data.size - 12))
-    }.getOrNull()
+    fun get(c: Context, name: String): String? = prefs(c).getString(name, null)?.let(::unseal)
 }

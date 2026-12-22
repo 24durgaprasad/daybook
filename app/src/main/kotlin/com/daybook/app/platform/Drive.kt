@@ -38,12 +38,17 @@ object Drive {
     fun folder(c: Context) = File(c.filesDir, "documents").apply { mkdirs() }
 
     /** Copies a picked file into the app so it survives until it can be uploaded. */
-    fun keep(c: Context, uri: Uri, entryId: Long?) {
+    /** Returns the new document's id. A label replaces the file's own name. */
+    fun keep(c: Context, uri: Uri, entryId: Long?, label: String? = null): Long {
         var name = "document"
         c.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
             if (it.moveToFirst()) name = it.getString(0) ?: name
         }
         name = name.replace(Regex("[/\\\\\\x00-\\x1f]"), "_").takeLast(120)
+        if (label != null) {
+            val ext = name.substringAfterLast('.', "").let { if (it.isEmpty()) "" else ".$it" }
+            name = label.replace(Regex("[/\\\\\\x00-\\x1f]"), "_").take(100) + ext
+        }
         val file = File(folder(c), "${System.currentTimeMillis()}-$name")
         c.contentResolver.openInputStream(uri)!!.use { input ->
             file.outputStream().use { output ->
@@ -62,7 +67,7 @@ object Drive {
             }
         }
         val mime = c.contentResolver.getType(uri) ?: "application/octet-stream"
-        c.core.addDocument(name, mime, file.length(), file.path, entryId, clock())
+        return c.core.addDocument(name, mime, file.length(), file.path, entryId, clock())
     }
 
     private fun open(url: String, method: String, token: String) =

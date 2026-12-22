@@ -139,6 +139,8 @@ struct Backup {
     subscriptions: Vec<life::Subscription>,
     #[serde(default)]
     documents: Vec<life::Document>,
+    #[serde(default)]
+    cards: Vec<life::Card>,
 }
 
 const SCHEMA: &str = "
@@ -420,7 +422,7 @@ impl Daybook {
     pub fn is_empty(&self) -> Result<bool> {
         let n: i64 = self.db.lock().unwrap().query_row(
             "SELECT (SELECT COUNT(*) FROM note)+(SELECT COUNT(*) FROM entry)+(SELECT COUNT(*) FROM walk)
-             +(SELECT COUNT(*) FROM habit)+(SELECT COUNT(*) FROM subscription)+(SELECT COUNT(*) FROM document)
+             +(SELECT COUNT(*) FROM habit)+(SELECT COUNT(*) FROM subscription)+(SELECT COUNT(*) FROM document)+(SELECT COUNT(*) FROM card)
              +(SELECT COUNT(*) FROM setting WHERE key LIKE 'profile_%' AND value!='')",
             [],
             |r| r.get(0),
@@ -583,6 +585,7 @@ impl Daybook {
             // Fixed clock: values that depend on today are recalculated on reading.
             subscriptions: life::subscriptions(&db, Clock { now: 0, offset: 0 })?,
             documents: life::documents(&db)?,
+            cards: life::cards(&db)?,
         };
         Ok(serde_json::to_string_pretty(&backup)?)
     }
@@ -592,7 +595,7 @@ impl Daybook {
         let b: Backup = serde_json::from_str(&json)?;
         let mut db = self.db.lock().unwrap();
         let tx = db.transaction()?;
-        tx.execute_batch("DELETE FROM note; DELETE FROM entry; DELETE FROM walk; DELETE FROM setting; DELETE FROM habit; DELETE FROM habit_day; DELETE FROM subscription; DELETE FROM document;")?;
+        tx.execute_batch("DELETE FROM note; DELETE FROM entry; DELETE FROM walk; DELETE FROM setting; DELETE FROM habit; DELETE FROM habit_day; DELETE FROM subscription; DELETE FROM document; DELETE FROM card;")?;
         for n in b.notes {
             tx.execute(
                 "INSERT INTO note(id,text,audio,at,source,status) VALUES(?1,?2,?3,?4,?5,?6)",
@@ -627,6 +630,12 @@ impl Daybook {
             tx.execute(
                 "INSERT INTO document(id,name,mime,size,added,drive_id,path,entry_id) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
                 params![d.id, d.name, d.mime, d.size, d.added, d.drive_id, d.path, d.entry_id],
+            )?;
+        }
+        for c in b.cards {
+            tx.execute(
+                "INSERT INTO card(id,name,kind,holder,number,expiry,color,front,back) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+                params![c.id, c.name, c.kind, c.holder, c.number, c.expiry, c.color, c.front, c.back],
             )?;
         }
         tx.commit()?;

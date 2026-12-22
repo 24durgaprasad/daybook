@@ -89,11 +89,17 @@ fun JournalMe(m: MainViewModel) {
     else Panel { m.life.habits.forEach { h -> HabitRow(m, h) { m.sheet = Sheet.HabitEdit(h) } } }
     Add("New habit") { m.sheet = Sheet.HabitEdit(null) }
 
+    Section("My cards")
+    CardWallet(m)
+
     Section("Documents")
+    // Card photos are reached through their card.
+    val photos = m.life.cards.flatMap { listOfNotNull(it.front, it.back) }.toSet()
+    val documents = m.life.documents.filter { it.id !in photos }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { m.addDocument(it, null) } }
-    if (m.life.documents.isEmpty()) Empty("Bills, receipts and IDs, kept in your own Google Drive.")
+    if (documents.isEmpty()) Empty("Bills, receipts and papers, kept in your own Google Drive.")
     else Panel {
-        m.life.documents.forEach { d ->
+        documents.forEach { d ->
             Row(
                 Modifier.fillMaxWidth().clickable { m.sheet = Sheet.DocumentView(d) }.padding(vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,

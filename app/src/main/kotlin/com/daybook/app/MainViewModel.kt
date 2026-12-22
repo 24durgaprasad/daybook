@@ -1,5 +1,7 @@
 package com.daybook.app
 
+import android.content.ClipData
+import uniffi.daybook_core.Card
 import android.app.Application
 import android.app.PendingIntent
 import android.content.Intent
@@ -48,6 +50,7 @@ sealed interface Sheet {
     data class Recurring(val item: Subscription?) : Sheet
     data class HabitEdit(val habit: Habit?) : Sheet
     data class DocumentView(val doc: Document) : Sheet
+    data class SavedCard(val card: Card?) : Sheet
     data object Search : Sheet
     data class Edit(val entry: Entry) : Sheet
     data class Review(val note: Note) : Sheet
@@ -203,6 +206,59 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 .onSuccess { changed(); connectDrive() }
                 .onFailure { toast(it.message ?: "Could not read that file") }
         }
+    }
+
+    /** Stores the card, copying in any newly picked photos, which then go to Drive. */
+    fun saveCard(card: Card, front: Uri?, back: Uri?) {
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            busy = true
+            io {
+                var saved = card
+                front?.let { saved = saved.copy(front = Drive.keep(app, it, null, "${card.name} front")) }
+                back?.let { saved = saved.copy(back = Drive.keep(app, it, null, "${card.name} back")) }
+                core.saveCard(saved)
+            }.onSuccess {
+                sheet = null
+                changed()
+                if (front != null || back != null) connectDrive()
+            }.onFailure { toast(it.message ?: "Could not save the card") }
+            busy = false
+        }
+    }
+
+    fun deleteCard(card: Card) {
+        val photos = life.documents.filter { it.id == card.front || it.id == card.back }
+        fun forget() {
+            photos.forEach { d ->
+                d.path?.let { java.io.File(it).delete() }
+                core.deleteDocument(d.id)
+            }
+            core.deleteCard(card.id)
+            sheet = null
+            changed()
+        }
+        val uploaded = photos.mapNotNull { it.driveId }
+        if (uploaded.isEmpty()) forget()
+        else withDrive { token -> io { uploaded.forEach { Drive.delete(token, it) } }.getOrThrow(); forget() }
+    }
+
+    /** Sends a card's photos to another app. */
+    fun shareCard(card: Card) {
+        val app = getApplication<Application>()
+        val photos = listOfNotNull(card.front, card.back).mapNotNull { id -> life.documents.firstOrNull { it.id == id } }
+        if (photos.isEmpty()) return toast("This card has no photos yet")
+        fun send(files: List<java.io.File>) {
+            val uris = ArrayList(files.map { FileProvider.getUriForFile(app, "${app.packageName}.files", it) })
+            val share = Intent(Intent.ACTION_SEND_MULTIPLE).setType("image/*")
+                .putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            share.clipData = ClipData.newRawUri("", uris.first()).apply { uris.drop(1).forEach { addItem(ClipData.Item(it)) } }
+            app.startActivity(Intent.createChooser(share, "Share ${card.name}").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+        val local = photos.mapNotNull { d -> d.path?.let { java.io.File(it) }?.takeIf { it.exists() } }
+        if (local.size == photos.size) send(local)
+        else withDrive { token -> send(io { photos.map { Drive.fetch(app, token, it) } }.getOrThrow()) }
     }
 
     fun openDocument(d: Document) {
