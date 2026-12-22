@@ -2,6 +2,9 @@ package com.daybook.app.ui
 
 import android.view.WindowInsetsController
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -29,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -36,25 +40,36 @@ import androidx.compose.ui.window.DialogProperties
 import com.daybook.app.MainViewModel
 import com.daybook.app.Sheet
 
-private val tabs get() = listOf(Icons.House to "Today", Icons.Wallet to "Money", Icons.Calendar to "Plan", Icons.Target to "Goals")
+private val tabs get() = listOf(Icons.House to "Today", Icons.Wallet to "Money", Icons.Calendar to "Plan", Icons.User to "Me")
 
 @Composable
 fun Root(m: MainViewModel, unlock: () -> Unit) {
-    val dark = when (m.theme) {
+    val night = when (m.theme) {
         "dark" -> true
         "light" -> false
         else -> isSystemInDarkTheme()
     }
+    val palette = paletteFor(Style.of(m.style), night)
+    val dark = palette.dark
     val activity = LocalContext.current as ComponentActivity
     // Dark status and navigation icons on the light theme, light icons on the dark one.
     LaunchedEffect(dark) {
         val bars = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
         activity.window.insetsController?.setSystemBarsAppearance(if (dark) 0 else bars, bars)
     }
-    DaybookTheme(dark) {
+    val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
+        m.consentResult(it.data)
+    }
+    LaunchedEffect(m.driveConsent) {
+        m.driveConsent?.let {
+            m.driveConsent = null
+            consent.launch(IntentSenderRequest.Builder(it.intentSender).build())
+        }
+    }
+    DaybookTheme(palette) {
         val p = LocalPalette.current
         if (!m.signedIn) SignIn(m)
-        else Box(Modifier.fillMaxSize().background(p.bg)) {
+        else Box(Modifier.fillMaxSize().background(p.wash ?: SolidColor(p.bg))) {
             key(m.tab, dark) {
                 Column(
                     Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState())
@@ -64,7 +79,7 @@ fun Root(m: MainViewModel, unlock: () -> Unit) {
                         0 -> JournalToday(m)
                         1 -> JournalMoney(m)
                         2 -> JournalPlan(m)
-                        else -> JournalGoals(m)
+                        else -> JournalMe(m)
                     }
                 }
             }
@@ -118,7 +133,7 @@ private fun TabRow(m: MainViewModel, modifier: Modifier) {
 @Composable
 private fun JournalDock(m: MainViewModel) {
     val p = LocalPalette.current
-    Column(Modifier.fillMaxWidth().background(p.bg).navigationBarsPadding().padding(14.dp, 10.dp)) {
+    Column(Modifier.fillMaxWidth().background(p.dock).navigationBarsPadding().padding(14.dp, 10.dp)) {
         Row(
             Modifier.fillMaxWidth().clip(CircleShape).background(p.card).clickable { m.sheet = Sheet.Capture }
                 .padding(start = 16.dp, top = 6.dp, end = 6.dp, bottom = 6.dp),
@@ -126,8 +141,8 @@ private fun JournalDock(m: MainViewModel) {
         ) {
             Icon(Icons.Plus, null, Modifier.size(20.dp), p.text)
             T("Say or type anything", 14, color = p.sub, modifier = Modifier.weight(1f).padding(start = 10.dp))
-            Box(Modifier.size(42.dp).clip(CircleShape).background(p.text), Alignment.Center) {
-                Icon(Icons.Mic, "Capture", Modifier.size(20.dp), p.bg)
+            Box(Modifier.size(42.dp).clip(CircleShape).background(p.mic), Alignment.Center) {
+                Icon(Icons.Mic, "Capture", Modifier.size(20.dp), p.onMic)
             }
         }
         Spacer(Modifier.height(8.dp))

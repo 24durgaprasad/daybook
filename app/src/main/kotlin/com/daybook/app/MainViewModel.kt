@@ -1,6 +1,16 @@
 package com.daybook.app
 
 import android.app.Application
+import android.app.PendingIntent
+import android.content.Intent
+import android.net.Uri
+import androidx.core.content.FileProvider
+import com.daybook.app.platform.Drive
+import com.google.android.gms.auth.api.identity.Identity
+import uniffi.daybook_core.Document
+import uniffi.daybook_core.Habit
+import uniffi.daybook_core.Life
+import uniffi.daybook_core.Subscription
 import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,6 +36,11 @@ import uniffi.daybook_core.Snapshot
 sealed interface Sheet {
     data object Capture : Sheet
     data object Settings : Sheet
+    data object Expense : Sheet
+    data object CardEdit : Sheet
+    data class Recurring(val item: Subscription?) : Sheet
+    data class HabitEdit(val habit: Habit?) : Sheet
+    data class DocumentView(val doc: Document) : Sheet
     data object Search : Sheet
     data class Edit(val entry: Entry) : Sheet
     data class Review(val note: Note) : Sheet
@@ -35,6 +50,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val core = app.core
     var data by mutableStateOf<Snapshot>(core.snapshot(clock()))
         private set
+    var life by mutableStateOf<Life>(core.life(clock()))
+        private set
+    /** Google's consent screen, when Drive needs your permission. */
+    var driveConsent by mutableStateOf<PendingIntent?>(null)
+    private var afterConsent: (suspend (String) -> Unit)? = null
     var phoneEvents by mutableStateOf<List<PhoneEvent>>(emptyList())
         private set
     var tab by mutableStateOf(0)
@@ -54,6 +74,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var theme by mutableStateOf(core.setting("theme") ?: "system")
         private set
 
+    var style by mutableStateOf(core.setting("style") ?: "journal")
+        private set
+
+    fun chooseStyle(value: String) {
+        core.setSetting("style", value)
+        style = value
+        scheduleUpload()
+    }
+
     fun chooseTheme(value: String) {
         core.setSetting("theme", value)
         theme = value
@@ -61,6 +90,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun refresh() {
         data = core.snapshot(clock())
+        life = core.life(clock())
         phoneEvents = PhoneCalendar.upcoming(getApplication())
     }
 
@@ -70,6 +100,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         refresh()
         if (signedIn && !Cloud.synced(getApplication())) viewModelScope.launch { reconcile() }
         else scheduleUpload()
+        // Files added while offline go up quietly, only if Drive is already allowed.
+        if (signedIn && life.documents.any { it.driveId == null }) viewModelScope.launch { uploadQuietly() }
         Steps.sample(getApplication()) { refresh() }
         processPending()
     }
@@ -86,6 +118,87 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         refresh()
         Alarms.sync(getApplication())
         scheduleUpload()
+    }
+
+    fun toggleHabit(id: Long) {
+        core.toggleHabit(id, clock())
+        changed()
+    }
+
+    private suspend fun uploadQuietly() {
+        val app = getApplication<Application>()
+        val token = runCatching { Drive.authorize(app) }.getOrNull()?.takeUnless { it.hasResolution() }?.accessToken ?: return
+        io { Drive.uploadPending(app, token) }
+        changed()
+    }
+
+    /** Runs the action with a Drive token, asking for permission first if needed. */
+    private fun withDrive(action: suspend (String) -> Unit) {
+        viewModelScope.launch {
+            busy = true
+            runCatching { Drive.authorize(getApplication()) }
+                .onSuccess { result ->
+                    if (result.hasResolution()) {
+                        afterConsent = action
+                        driveConsent = result.pendingIntent
+                    } else result.accessToken?.let { run(action, it) }
+                }
+                .onFailure { toast("Google Drive: ${it.message}") }
+            busy = false
+        }
+    }
+
+    private suspend fun run(action: suspend (String) -> Unit, token: String) {
+        runCatching { action(token) }.onFailure { toast(it.message ?: "Google Drive did not respond") }
+        changed()
+    }
+
+    fun consentResult(intent: Intent?) {
+        val action = afterConsent ?: return
+        afterConsent = null
+        val token = runCatching {
+            Identity.getAuthorizationClient(getApplication<Application>()).getAuthorizationResultFromIntent(intent).accessToken
+        }
+        val value = token.getOrNull()
+        if (value == null) toast("Google Drive was not connected" + (token.exceptionOrNull()?.message?.let { ": $it" } ?: ""))
+        else viewModelScope.launch { run(action, value) }
+    }
+
+    fun connectDrive() = withDrive { token ->
+        val sent = io { Drive.uploadPending(getApplication(), token) }.getOrThrow()
+        toast(if (sent == 1) "1 file saved to Drive" else "$sent files saved to Drive")
+    }
+
+    fun addDocument(uri: Uri, entryId: Long?) {
+        viewModelScope.launch {
+            io { Drive.keep(getApplication(), uri, entryId) }
+                .onSuccess { changed(); connectDrive() }
+                .onFailure { toast(it.message ?: "Could not read that file") }
+        }
+    }
+
+    fun openDocument(d: Document) {
+        val app = getApplication<Application>()
+        fun view(file: java.io.File) {
+            val uri = FileProvider.getUriForFile(app, "${app.packageName}.files", file)
+            val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, d.mime)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            runCatching { app.startActivity(intent) }.onFailure { toast("No app on this phone opens that file") }
+        }
+        val local = d.path?.let { java.io.File(it) }
+        if (local?.exists() == true) view(local)
+        else withDrive { token -> view(io { Drive.fetch(app, token, d) }.getOrThrow()) }
+    }
+
+    fun deleteDocument(d: Document) {
+        fun forget() {
+            d.path?.let { java.io.File(it).delete() }
+            core.deleteDocument(d.id)
+            sheet = null
+            changed()
+        }
+        val id = d.driveId ?: return forget()
+        withDrive { token -> io { Drive.delete(token, id) }.getOrThrow(); forget() }
     }
 
     private fun toast(text: String) = Toast.makeText(getApplication<Application>(), text, Toast.LENGTH_LONG).show()
@@ -126,6 +239,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             .onSuccess {
                 Cloud.setSynced(getApplication(), true)
                 theme = core.setting("theme") ?: "system"
+                style = core.setting("style") ?: "journal"
                 refresh()
                 Alarms.sync(getApplication())
             }
@@ -153,13 +267,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Signs out only once the cloud has everything, then clears this phone. */
     fun signOut() {
         val app = getApplication<Application>()
+        if (life.documents.any { it.driveId == null }) return toast("Upload your waiting files to Drive first")
         upload?.cancel()
         viewModelScope.launch {
             io { if (Cloud.synced(app)) Cloud.upload(app, core.exportJson()) else error("not synced"); Cloud.signOut(app) }
                 .onSuccess {
                     core.importJson("""{"version":1,"notes":[],"entries":[],"walks":[],"settings":[]}""")
                     Steps.forget(app)
+                    Drive.folder(app).deleteRecursively()
+                    java.io.File(app.cacheDir, "open").deleteRecursively()
                     theme = "system"
+                    style = "journal"
                     sheet = null
                     signedIn = false
                     changed()

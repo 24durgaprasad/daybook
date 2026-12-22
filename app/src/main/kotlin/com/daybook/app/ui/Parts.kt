@@ -63,10 +63,10 @@ fun T(
 @Composable
 fun Panel(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, pad: Dp = 16.dp, content: @Composable ColumnScope.() -> Unit) {
     val p = LocalPalette.current
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(p.radius.dp)
     Column(
         modifier.fillMaxWidth().clip(shape).background(p.card)
-            .border(1.dp, p.line, shape)
+            .border(1.dp, p.border, shape)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(pad),
         content = content,
@@ -78,11 +78,11 @@ fun Header(over: String, title: String, icon: ImageVector, label: String, action
     val p = LocalPalette.current
     Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 16.dp), verticalAlignment = Alignment.Bottom) {
         Column(Modifier.weight(1f)) {
-            T(over.uppercase(), 12, 700, p.accent)
-            T(title, 40, 600, family = p.heading)
+            T(over.uppercase(), 12, 700, if (p.style == Style.ACTIVITY) p.sub else p.accent)
+            T(title, if (p.style == Style.JOURNAL) 40 else 34, if (p.style == Style.JOURNAL) 600 else 800, family = p.heading)
         }
         Box(
-            Modifier.size(44.dp).clip(CircleShape).background(p.bg)
+            Modifier.size(44.dp).clip(CircleShape).background(p.card)
                 .border(1.dp, p.line, CircleShape).clickable(onClick = action),
             contentAlignment = Alignment.Center,
         ) { Icon(icon, label, Modifier.size(20.dp), p.text) }
@@ -110,6 +110,7 @@ fun iconFor(kind: String, category: String = ""): ImageVector = when (kind) {
     "work" -> Icons.Briefcase
     "event" -> Icons.Bell
     "goal" -> Icons.Target
+    "task" -> Icons.Check
     "walk" -> Icons.Footprints
     else -> Icons.FileText
 }

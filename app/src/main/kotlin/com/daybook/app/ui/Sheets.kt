@@ -4,6 +4,9 @@ package com.daybook.app.ui
 
 import android.Manifest
 import android.app.DatePickerDialog
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
+import com.daybook.app.platform.DayWidget
 import android.app.TimePickerDialog
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -62,6 +65,7 @@ import com.daybook.app.platform.Voice
 import kotlinx.coroutines.delay
 import uniffi.daybook_core.Entry
 import uniffi.daybook_core.Note
+import uniffi.daybook_core.categoryFor
 import java.util.Calendar
 
 @Composable
@@ -70,12 +74,17 @@ fun Sheets(m: MainViewModel) {
     ModalBottomSheet(
         onDismissRequest = { m.sheet = null },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = LocalPalette.current.card,
+        containerColor = LocalPalette.current.sheet,
     ) {
         Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 32.dp)) {
             when (sheet) {
                 Sheet.Capture -> Capture(m)
                 Sheet.Settings -> SettingsSheet(m)
+                Sheet.Expense -> ExpenseForm(m)
+                Sheet.CardEdit -> CardForm(m)
+                is Sheet.Recurring -> SubscriptionForm(m, sheet.item)
+                is Sheet.HabitEdit -> HabitForm(m, sheet.habit)
+                is Sheet.DocumentView -> DocumentSheet(m, sheet.doc)
                 Sheet.Search -> Search(m)
                 is Sheet.Edit -> Edit(m, sheet.entry)
                 is Sheet.Review -> Review(m, sheet.note)
@@ -85,12 +94,12 @@ fun Sheets(m: MainViewModel) {
 }
 
 @Composable
-private fun Title(text: String) {
+fun Title(text: String) {
     T(text, 22, 700, family = LocalPalette.current.heading, modifier = Modifier.padding(bottom = 14.dp))
 }
 
 @Composable
-private fun Field(value: String, label: String, number: Boolean = false, lines: Int = 1, onChange: (String) -> Unit) {
+fun Field(value: String, label: String, number: Boolean = false, lines: Int = 1, onChange: (String) -> Unit) {
     OutlinedTextField(
         value, onChange, Modifier.fillMaxWidth().padding(bottom = 10.dp), label = { T(label, 12, color = LocalPalette.current.sub) },
         singleLine = lines == 1, minLines = lines,
@@ -189,7 +198,34 @@ private fun Edit(m: MainViewModel, e: Entry) {
             }, c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)).show()
         }) { T(due?.let { "${day(it)}, ${time(it)}" } ?: "Set a date") }
     }
-    if (e.kind == "event") {
+    if (e.kind == "note") {
+        T("Turn into", 12, 700, LocalPalette.current.sub)
+        Field(amount.takeIf { it != "0" } ?: "", "Amount in ₹ (for an expense)", number = true) { amount = it }
+        fun turn(kind: String, value: Long = 0, at: Long? = null) {
+            val category = if (kind == "expense") categoryFor(title) else ""
+            m.core.updateEntry(e.copy(kind = kind, title = title, amount = value, category = category, due = at))
+            m.sheet = null
+            m.changed()
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { turn("task") }) { T("Task", 12) }
+            OutlinedButton(onClick = { turn("event", at = System.currentTimeMillis() / 1000 + 3600) }) { T("Reminder", 12) }
+            OutlinedButton(
+                enabled = (amount.toDoubleOrNull() ?: 0.0) > 0,
+                onClick = { turn("expense", Math.round(amount.toDouble() * 100)) },
+            ) { T("Expense", 12) }
+        }
+    }
+    if (e.kind == "expense") {
+        val receipt = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            uri?.let { m.addDocument(it, e.id) }
+        }
+        m.life.documents.filter { it.entryId == e.id }.forEach { d ->
+            TextButton(onClick = { m.openDocument(d) }) { T("Receipt: ${d.name}", 13) }
+        }
+        OutlinedButton(onClick = { receipt.launch(arrayOf("image/*", "application/pdf")) }) { T("Attach receipt", 13) }
+    }
+    if (e.kind == "event" || e.kind == "task") {
         Row(verticalAlignment = Alignment.CenterVertically) {
             T("Done", modifier = Modifier.weight(1f))
             Switch(done, { done = it })
@@ -255,9 +291,17 @@ private fun SettingsSheet(m: MainViewModel) {
     fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
 
     Title("Settings")
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf("system" to "Follow phone", "light" to "Light", "dark" to "Dark").forEach { (value, label) ->
-            FilterChip(m.theme == value, { m.chooseTheme(value) }, { T(label, 12) })
+    T("Look", 12, 700, p.sub)
+    Style.entries.chunked(2).forEach { pair ->
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            pair.forEach { FilterChip(m.style == it.key, { m.chooseStyle(it.key) }, { T(it.label, 12) }) }
+        }
+    }
+    if (Style.of(m.style).hasDark) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("system" to "Follow phone", "light" to "Light", "dark" to "Dark").forEach { (value, label) ->
+                FilterChip(m.theme == value, { m.chooseTheme(value) }, { T(label, 12) })
+            }
         }
     }
 
@@ -278,6 +322,13 @@ private fun SettingsSheet(m: MainViewModel) {
             T(if (confirmDelete) "Tap again to delete for good" else "Delete account", 13, color = p.accent)
         }
     }
+
+    TextButton(onClick = {
+        val manager = AppWidgetManager.getInstance(context)
+        if (!manager.requestPinAppWidget(ComponentName(context, DayWidget::class.java), null, null)) {
+            toast("Long-press your home screen, choose Widgets, then Daybook")
+        }
+    }) { T("Add the home screen widget", 13, 700) }
 
     Section("Automatic tracking")
     var tick by remember { mutableStateOf(0) }

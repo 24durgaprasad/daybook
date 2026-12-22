@@ -1,0 +1,21 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg"
+    android:orientation="vertical"
+    android:padding="16dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+        <TextView android:id="@+id/widget_steps" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+            android:fontFamily="serif" android:textColor="#2A241D" android:textSize="24sp" />
+        <TextView android:id="@+id/widget_add" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:paddingHorizontal="14dp" android:paddingVertical="6dp" android:text="+ Note" android:textColor="#C2562F"
+            android:textSize="14sp" android:textStyle="bold" />
+    </LinearLayout>
+    <TextView android:id="@+id/widget_walk" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:textColor="#3D6B52" android:textSize="13sp" />
+    <TextView android:id="@+id/widget_day" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:layout_marginTop="8dp" android:textColor="#2A241D" android:textSize="14sp" />
+    <TextView android:id="@+id/widget_next" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:ellipsize="end" android:maxLines="1" android:textColor="#8A7C68" android:textSize="13sp" />
+</LinearLayout>

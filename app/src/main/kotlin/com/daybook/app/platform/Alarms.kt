@@ -19,6 +19,8 @@ object Alarms {
     private const val REMIND = "remind"
     private const val SUMMARY = "summary"
     private const val TICK = "tick"
+    private const val SUB = "sub"
+    private const val HABIT = "habit"
 
     fun channels(c: Context) {
         val manager = c.getSystemService(NotificationManager::class.java)
@@ -42,17 +44,31 @@ object Alarms {
 
     /** Makes the phone's alarms match the database. Safe to call as often as needed. */
     fun sync(c: Context) {
+        DayWidget.refresh(c)
         val alarms = c.getSystemService(AlarmManager::class.java)
         fun exact(at: Long, p: PendingIntent) =
             if (alarms.canScheduleExactAlarms()) alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, p)
             else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, p)
 
         val prefs = c.getSharedPreferences("alarms", Context.MODE_PRIVATE)
-        prefs.getStringSet("ids", emptySet())!!.forEach { alarms.cancel(intent(c, REMIND, it.toLong())) }
+        prefs.getStringSet("set", emptySet())!!.forEach {
+            alarms.cancel(intent(c, it.substringBefore(':'), it.substringAfter(':').toLong()))
+        }
         val now = System.currentTimeMillis() / 1000
-        val due = c.core.snapshot(clock()).upcoming.filter { (it.due ?: 0) > now }
-        due.forEach { exact(it.due!! * 1000, intent(c, REMIND, it.id)) }
-        prefs.edit().putStringSet("ids", due.map { it.id.toString() }.toSet()).apply()
+        val set = mutableSetOf<String>()
+        fun plan(action: String, id: Long, at: Long) {
+            exact(at, intent(c, action, id))
+            set += "$action:$id"
+        }
+        c.core.snapshot(clock()).upcoming.filter { (it.due ?: 0) > now }.forEach { plan(REMIND, it.id, it.due!! * 1000) }
+        val life = c.core.life(clock())
+        // Nine in the morning, the chosen number of days before; again on the day itself.
+        life.subscriptions.forEach { s ->
+            val morning = (s.dueAt - 3 * 3600) * 1000
+            listOf(morning - s.remindDays * 86_400_000, morning).firstOrNull { it > now * 1000 }?.let { plan(SUB, s.id, it) }
+        }
+        life.habits.forEach { h -> h.remindMinute?.let { plan(HABIT, h.id, next((it / 60).toInt(), (it % 60).toInt())) } }
+        prefs.edit().putStringSet("set", set).apply()
 
         for ((name, hour) in listOf("morning" to 7, "night" to 21)) {
             val p = intent(c, name)
@@ -89,6 +105,14 @@ object Alarms {
         val s = c.core.snapshot(clock())
         when (action) {
             REMIND -> s.upcoming.firstOrNull { it.id == id }?.let { show(c, REMIND, id.toInt(), it.title, "Reminder") }
+            SUB -> c.core.life(clock()).subscriptions.firstOrNull { it.id == id }?.let {
+                val days = it.daysLeft
+                val soon = if (days <= 0) "today" else if (days == 1L) "tomorrow" else "in $days days"
+                show(c, REMIND, 100_000 + id.toInt(), it.name, "₹${it.amount / 100} due $soon")
+            }
+            HABIT -> c.core.life(clock()).habits.firstOrNull { it.id == id && !it.doneToday }?.let {
+                show(c, REMIND, 200_000 + id.toInt(), it.name, "Keep your ${it.streak} day streak going")
+            }
             "morning" -> {
                 val next = s.upcoming.take(3).joinToString { it.title }.ifEmpty { "Nothing planned." }
                 val last = s.work.take(3).joinToString { it.title }.ifEmpty { "No work logged yet." }

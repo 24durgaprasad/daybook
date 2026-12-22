@@ -13,7 +13,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -34,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import com.daybook.app.MainViewModel
 import com.daybook.app.Sheet
 import java.util.Calendar
+import uniffi.daybook_core.Snapshot
 
 private val now get() = System.currentTimeMillis() / 1000
 
@@ -45,7 +49,7 @@ private fun Entryish(kind: String, stamp: String, title: String, body: String, o
             T(kind.uppercase(), 11, 700, p.sub, modifier = Modifier.weight(1f))
             T(stamp, 11, 700, p.sub)
         }
-        T(title, 19, 600, family = Fraunces, modifier = Modifier.padding(top = 6.dp))
+        T(title, 19, 600, family = p.heading, modifier = Modifier.padding(top = 6.dp))
         if (body.isNotEmpty()) T(body, 13, color = p.sub)
         extra()
     }
@@ -80,10 +84,8 @@ fun Pending(m: MainViewModel) {
 }
 
 @Composable
-fun JournalToday(m: MainViewModel) {
+private fun JournalSummary(s: Snapshot) {
     val p = LocalPalette.current
-    val s = m.data
-    Header(at("d MMMM", now), at("EEEE", now), Icons.Settings, "Settings") { m.sheet = Sheet.Settings }
     val mark = SpanStyle(background = p.accent.copy(alpha = .2f))
     Text(
         buildAnnotatedString {
@@ -104,11 +106,46 @@ fun JournalToday(m: MainViewModel) {
             Progress(s.walkM.toFloat() / s.walkGoalM.coerceAtLeast(1), p.second)
         }
     }
-    s.timeline.forEach { e ->
+}
+
+@Composable
+fun JournalToday(m: MainViewModel) {
+    val p = LocalPalette.current
+    val s = m.data
+    Header(at("d MMMM", now), at("EEEE", now), Icons.Settings, "Settings") { m.sheet = Sheet.Settings }
+    when (p.style) {
+        Style.ACTIVITY -> ActivityHero(s)
+        Style.GLASS -> GlassHero(s)
+        Style.CARDS -> CardsHero(s)
+        Style.JOURNAL -> JournalSummary(s)
+    }
+    s.timeline.filter { it.kind != "task" && it.kind != "note" }.forEach { e ->
         val body = if (e.kind == "expense" || e.kind == "walk") detail(e) else e.due?.let { "${day(it)}, ${time(it)}" } ?: ""
         Entryish(if (e.source == "typed") e.kind else "${e.kind} · ${e.source}", time(e.at), e.title, body, { m.sheet = Sheet.Edit(e) })
     }
-    if (s.timeline.isEmpty()) Empty("A blank page. Say or type what happened.")
+    if (s.timeline.isEmpty() && s.tasks.isEmpty()) Empty("A blank page. Say or type what happened.")
+    if (m.life.habits.isNotEmpty()) {
+        Section("Habits")
+        Panel { m.life.habits.forEach { HabitRow(m, it) } }
+    }
+    if (s.tasks.isNotEmpty()) {
+        Section("To do")
+        Panel {
+            s.tasks.forEach { t ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(t.done, { m.core.updateEntry(t.copy(done = it)); m.changed() })
+                    T(
+                        t.title, 15, 600, if (t.done) p.sub else p.text,
+                        modifier = Modifier.weight(1f).clickable { m.sheet = Sheet.Edit(t) },
+                    )
+                }
+            }
+        }
+    }
+    if (s.inbox.isNotEmpty()) {
+        Section("Inbox · ${s.inbox.size} to sort")
+        Panel { s.inbox.take(5).forEach { e -> EntryRow(e, day(e.at)) { m.sheet = Sheet.Edit(e) } } }
+    }
     Pending(m)
     Setup(m)
 }
@@ -119,15 +156,69 @@ fun JournalMoney(m: MainViewModel) {
     val s = m.data
     Header(at("MMMM", now), "Money", Icons.Search, "Search") { m.sheet = Sheet.Search }
     T("Spent so far", 13, color = p.sub)
-    T(rupees(s.spentMonth), 44, 700, family = Fraunces)
+    T(rupees(s.spentMonth), 44, 700, family = p.heading)
     T("of ${rupees(s.monthlyBudget)} this month", 12, color = p.sub)
     Trend(s.monthTrend, p.accent)
-    s.categories.forEach { Leader(it.name.replaceFirstChar { c -> c.uppercase() }, rupees(it.total)) }
+    Button(onClick = { m.sheet = Sheet.Expense }, modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+        T("Add expense", 14, 700, p.onAccent)
+    }
+    val week = m.life.insight
+    if (week.thisWeek > 0 || week.lastWeek > 0) {
+        Panel(Modifier.padding(bottom = 10.dp)) {
+            T("LAST 7 DAYS", 11, 700, p.sub)
+            T(rupees(week.thisWeek), 26, 600, family = p.heading)
+            val change = week.thisWeek - week.lastWeek
+            T(
+                when {
+                    week.lastWeek == 0L -> "Nothing recorded the week before."
+                    change > 0 -> "${rupees(change)} more than the week before."
+                    change < 0 -> "${rupees(-change)} less than the week before."
+                    else -> "Same as the week before."
+                }, 13,
+            )
+            if (week.topTotal > 0) T("Most went on ${week.topReason}: ${rupees(week.topTotal)}", 13, color = p.sub)
+            week.biggestAt?.let { T("Biggest day: ${day(it)}, ${rupees(week.biggestTotal)}", 13, color = p.sub) }
+        }
+    }
+    when (p.style) {
+        Style.ACTIVITY -> CategoryTiles(s.categories)
+        Style.CARDS -> CategoryStack(s.categories)
+        else -> s.categories.forEach { Leader(it.name.replaceFirstChar { c -> c.uppercase() }, rupees(it.total)) }
+    }
     s.expenses.groupBy { day(it.at) }.forEach { (date, list) ->
         Section(date)
         list.forEach { e -> Leader(e.title, rupees(e.amount)) { m.sheet = Sheet.Edit(e) } }
     }
     if (s.expenses.isEmpty()) Empty("Write “spent 120 on tea” and it lands here.")
+    Section("Recurring · ${rupees(m.life.monthlyCommitments)} a month")
+    if (m.life.subscriptions.isNotEmpty()) {
+        Panel {
+            m.life.subscriptions.forEach { sub ->
+                Row(
+                    Modifier.fillMaxWidth().clickable { m.sheet = Sheet.Recurring(sub) }.padding(vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        T(sub.name, 15, 600)
+                        val left = sub.daysLeft
+                        T(
+                            when {
+                                left < 0 -> "Overdue since ${day(sub.dueAt)}"
+                                left == 0L -> "Due today"
+                                left == 1L -> "Due tomorrow"
+                                else -> "In $left days · ${day(sub.dueAt)}"
+                            },
+                            12, color = if (left <= sub.remindDays) p.accent else p.sub,
+                        )
+                    }
+                    T(rupees(sub.amount), 15, 700)
+                }
+            }
+        }
+    }
+    OutlinedButton(onClick = { m.sheet = Sheet.Recurring(null) }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        T("Add subscription or EMI", 13, 700)
+    }
 }
 
 @Composable
@@ -154,7 +245,7 @@ fun JournalPlan(m: MainViewModel) {
                     if (d > 0) {
                         val fill = if (d == today) p.accent else if (d == picked) p.line else Color.Transparent
                         Box(Modifier.size(34.dp).clip(CircleShape).background(fill), Alignment.Center) {
-                            T("$d", 15, color = if (d == today) p.onAccent else p.text, family = Fraunces)
+                            T("$d", 15, color = if (d == today) p.onAccent else p.text, family = p.heading)
                         }
                         if (d in marked) Box(Modifier.align(Alignment.BottomCenter).size(5.dp).clip(CircleShape).background(p.second))
                     }
@@ -169,12 +260,12 @@ fun JournalPlan(m: MainViewModel) {
         HorizontalDivider(color = p.line)
         Row(Modifier.fillMaxWidth().clickable(enabled = entry != null) { m.sheet = Sheet.Edit(entry!!) }.padding(vertical = 12.dp)) {
             Column(Modifier.width(48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                T(at("d", due), 24, 500, family = Fraunces)
+                T(at("d", due), 24, 500, family = p.heading)
                 T(at("EEE", due), 12, color = p.sub)
             }
             Spacer(Modifier.width(14.dp))
             Column {
-                T(title, 16, 600, family = Fraunces)
+                T(title, 16, 600, family = p.heading)
                 T(time(due) + if (entry == null) " · phone calendar" else "", 12, color = p.sub)
             }
         }
@@ -184,25 +275,7 @@ fun JournalPlan(m: MainViewModel) {
     s.work.groupBy { day(it.at) }.forEach { (date, list) ->
         Panel(Modifier.padding(bottom = 10.dp)) {
             T(date.uppercase(), 11, 700, p.sub)
-            list.forEach { e -> T(e.title, 16, 500, family = Fraunces, modifier = Modifier.fillMaxWidth().clickable { m.sheet = Sheet.Edit(e) }.padding(vertical = 6.dp)) }
+            list.forEach { e -> T(e.title, 16, 500, family = p.heading, modifier = Modifier.fillMaxWidth().clickable { m.sheet = Sheet.Edit(e) }.padding(vertical = 6.dp)) }
         }
     }
-}
-
-@Composable
-fun JournalGoals(m: MainViewModel) {
-    val p = LocalPalette.current
-    val s = m.data
-    Header(at("yyyy", now), "Intentions", Icons.Plus, "Add") { m.sheet = Sheet.Capture }
-    val colors = listOf(p.second, p.accent, p.third)
-    s.goals.forEachIndexed { i, g ->
-        val f = if (g.amount > 0) g.progress.toFloat() / g.amount else 0f
-        Entryish("Goal", "${(f * 100).toInt()}%", g.title, g.due?.let { "By ${at("d MMMM", it)}" } ?: "", { m.sheet = Sheet.Edit(g) }) {
-            Spacer(Modifier.height(14.dp))
-            Progress(f, colors[i % colors.size])
-        }
-    }
-    if (s.goals.isEmpty()) Empty("Write “goal: run 5 km” to begin.")
-    Section("Walking, last 7 days")
-    Panel { Bars(s.weekWalkM, weekLabels(), p.second) }
 }

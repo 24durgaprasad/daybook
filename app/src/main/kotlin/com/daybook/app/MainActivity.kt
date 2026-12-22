@@ -1,6 +1,8 @@
 package com.daybook.app
 
 import android.app.KeyguardManager
+import android.content.Intent
+import com.daybook.app.platform.DayWidget
 import android.hardware.biometrics.BiometricManager.Authenticators
 import android.hardware.biometrics.BiometricPrompt
 import android.os.Bundle
@@ -20,6 +22,16 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent { Root(model, ::unlock) }
+        if (savedInstanceState == null) openFromWidget(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        openFromWidget(intent)
+    }
+
+    private fun openFromWidget(intent: Intent) {
+        if (intent.getBooleanExtra(DayWidget.CAPTURE, false) && model.signedIn) model.sheet = Sheet.Capture
     }
 
     /** On unless switched off, as long as the phone itself has a screen lock. */

@@ -1,0 +1,4 @@
+<paths>
+    <files-path name="documents" path="documents/" />
+    <cache-path name="open" path="open/" />
+</paths>

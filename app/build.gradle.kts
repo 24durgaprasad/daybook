@@ -47,6 +47,7 @@ val bindingsOut = layout.buildDirectory.dir("rust/kotlin")
 
 abstract class RustTask : Exec() {
     @get:OutputDirectory abstract val out: DirectoryProperty
+    init { outputs.upToDateWhen { false } }
 }
 
 val cargoAndroid = tasks.register<RustTask>("cargoAndroid") {
@@ -90,5 +91,7 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.activity:activity-compose:1.13.1")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
+    implementation("androidx.core:core:1.19.1")
+    implementation("com.google.android.gms:play-services-auth:22.0.0")
     implementation("net.java.dev.jna:jna:5.19.1@aar")
 }
