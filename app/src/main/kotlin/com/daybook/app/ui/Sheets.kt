@@ -86,6 +86,7 @@ fun Sheets(m: MainViewModel) {
                 Sheet.Expense -> ExpenseForm(m)
                 Sheet.Income -> MoneyForm(m, "income")
                 Sheet.Balance -> BalanceForm(m)
+                is Sheet.Today -> TodayDetail(m, sheet.card)
                 is Sheet.Spending -> SpendingDetail(m, sheet.category, sheet.from, sheet.to, sheet.period)
                 is Sheet.NewEvent -> EventForm(m, sheet.at)
                 Sheet.CardEdit -> CardForm(m)

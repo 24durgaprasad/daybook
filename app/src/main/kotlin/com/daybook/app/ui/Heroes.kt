@@ -64,14 +64,14 @@ private fun metrics(s: Snapshot): List<Metric> {
 
 /** Activity: three big rings with bold numbers underneath. */
 @Composable
-fun ActivityHero(s: Snapshot) {
+fun ActivityHero(s: Snapshot, open: (String) -> Unit) {
     val m = metrics(s)
     Panel(pad = 22.dp) {
         Box(Modifier.fillMaxWidth(), Alignment.Center) { Rings(m.map { it.fraction to it.color }, 230.dp, 24.dp) }
     }
     Panel(Modifier.padding(vertical = 12.dp), pad = 18.dp) {
         m.forEach {
-            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().clickable { open(it.name.lowercase()) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(10.dp).clip(CircleShape).background(it.color))
                 Spacer(Modifier.width(10.dp))
                 T(it.name, 15, 600, modifier = Modifier.weight(1f))
@@ -84,9 +84,9 @@ fun ActivityHero(s: Snapshot) {
 
 /** Cards: one tidy card for each number. */
 @Composable
-fun CardsHero(s: Snapshot) {
+fun CardsHero(s: Snapshot, open: (String) -> Unit) {
     metrics(s).forEach {
-        Panel(Modifier.padding(bottom = 10.dp)) {
+        Panel(Modifier.padding(bottom = 10.dp), onClick = { open(it.name.lowercase()) }) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(it.icon, null, Modifier.size(17.dp), it.color)
                 Spacer(Modifier.width(8.dp))

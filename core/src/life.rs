@@ -332,6 +332,18 @@ impl Daybook {
         Ok(())
     }
 
+    /// A to-do typed into the task list, kept exactly as written.
+    pub fn add_task(&self, title: String, clock: Clock) -> Result<()> {
+        let title = title.trim();
+        if !title.is_empty() {
+            self.db.lock().unwrap().execute(
+                "INSERT INTO entry(note_id,kind,title,at,source) VALUES(0,'task',?1,?2,'typed')",
+                params![title, clock.now],
+            )?;
+        }
+        Ok(())
+    }
+
     /// The plain form: amount, reason and date.
     pub fn add_expense(&self, paise: i64, reason: String, at: i64) -> Result<()> {
         self.add_money("expense".into(), paise, reason, at, String::new())

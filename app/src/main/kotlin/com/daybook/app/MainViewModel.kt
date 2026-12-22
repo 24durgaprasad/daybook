@@ -41,6 +41,7 @@ sealed interface Sheet {
     data object Expense : Sheet
     data object Income : Sheet
     data object Balance : Sheet
+    data class Today(val card: String) : Sheet
     data class Spending(val category: String, val from: Long, val to: Long, val period: String) : Sheet
     data class NewEvent(val at: Long) : Sheet
     data object CardEdit : Sheet

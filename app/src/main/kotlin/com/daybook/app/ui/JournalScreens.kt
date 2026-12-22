@@ -1,5 +1,8 @@
 package com.daybook.app.ui
 
+import androidx.compose.ui.text.withLink
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.LinkAnnotation
 import uniffi.daybook_core.Entry
 import androidx.compose.material3.FilterChip
 import androidx.compose.foundation.background
@@ -62,7 +65,7 @@ private fun Entryish(kind: String, stamp: String, title: String, body: String, o
 }
 
 @Composable
-private fun Leader(name: String, value: String, onClick: (() -> Unit)? = null) {
+fun Leader(name: String, value: String, onClick: (() -> Unit)? = null) {
     val p = LocalPalette.current
     Row(
         Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
@@ -90,24 +93,24 @@ fun Pending(m: MainViewModel) {
 }
 
 @Composable
-private fun JournalSummary(s: Snapshot) {
+private fun JournalSummary(s: Snapshot, open: (String) -> Unit) {
     val p = LocalPalette.current
     val mark = SpanStyle(background = p.accent.copy(alpha = .2f))
     Text(
         buildAnnotatedString {
             append("You walked ")
-            withStyle(mark) { append("${km(s.walkM)} km") }
+            withLink(LinkAnnotation.Clickable("walk", TextLinkStyles(mark)) { open("walk") }) { append("${km(s.walkM)} km") }
             append(", spent ")
-            withStyle(mark) { append(rupees(s.spentToday)) }
+            withLink(LinkAnnotation.Clickable("spend", TextLinkStyles(mark)) { open("spend") }) { append(rupees(s.spentToday)) }
             append(" and finished ")
-            withStyle(mark) { append("${s.tasksDone} thing" + if (s.tasksDone == 1u) "" else "s") }
+            withLink(LinkAnnotation.Clickable("tasks", TextLinkStyles(mark)) { open("tasks") }) { append("${s.tasksDone} thing" + if (s.tasksDone == 1u) "" else "s") }
             append(".")
         },
         Modifier.padding(start = 4.dp, end = 4.dp, bottom = 20.dp),
         style = TextStyle(fontFamily = Fraunces, fontSize = 22.sp, lineHeight = 32.sp, color = p.text),
     )
     if (s.steps > 0 || s.walkM > 0) {
-        Entryish("Walk", "${s.streak} day streak", "${km(s.walkM)} of ${km(s.walkGoalM)} km", "${"%,d".format(s.steps)} steps") {
+        Entryish("Walk", "${s.streak} day streak", "${km(s.walkM)} of ${km(s.walkGoalM)} km", "${"%,d".format(s.steps)} steps", { open("walk") }) {
             Spacer(Modifier.height(12.dp))
             Progress(s.walkM.toFloat() / s.walkGoalM.coerceAtLeast(1), p.second)
         }
@@ -119,10 +122,11 @@ fun JournalToday(m: MainViewModel) {
     val p = LocalPalette.current
     val s = m.data
     Greeting(m)
+    val open: (String) -> Unit = { m.sheet = Sheet.Today(it) }
     when (p.style) {
-        Style.ACTIVITY -> ActivityHero(s)
-        Style.CARDS -> CardsHero(s)
-        Style.JOURNAL -> JournalSummary(s)
+        Style.ACTIVITY -> ActivityHero(s, open)
+        Style.CARDS -> CardsHero(s, open)
+        Style.JOURNAL -> JournalSummary(s, open)
     }
     s.timeline.filter { it.kind != "task" && it.kind != "note" }.forEach { e ->
         val body = if (e.kind == "expense" || e.kind == "income" || e.kind == "walk") detail(e) else e.due?.let { "${day(it)}, ${time(it)}" } ?: ""
