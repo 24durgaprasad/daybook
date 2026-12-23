@@ -29,10 +29,11 @@ val Fraunces = family(R.font.fraunces)
 enum class Style(val key: String, val label: String, val hasDark: Boolean) {
     ACTIVITY("activity", "Activity", false),
     JOURNAL("journal", "Journal", true),
-    CARDS("cards", "Cards", true);
+    CARDS("cards", "Cards", true),
+    POCKETS("pockets", "Pockets", false);
 
     companion object {
-        fun of(key: String?) = entries.firstOrNull { it.key == key } ?: JOURNAL
+        fun of(key: String?) = entries.firstOrNull { it.key == key } ?: POCKETS
     }
 }
 
@@ -56,6 +57,8 @@ data class Palette(
     val dock: Color = bg,
     val mic: Color = accent,
     val onMic: Color = onAccent,
+    /** Behind a chosen chip or tab. */
+    val selected: Color = line,
     /** Painted behind everything when the style is more than one flat colour. */
     val wash: Brush? = null,
 )
@@ -89,10 +92,17 @@ private val CardsNight = Palette(
     radius = 22, border = Color.Transparent,
 )
 
+private val PocketsDay = Palette(
+    Style.POCKETS, false, Color(0xFFFDFDFD), Color(0xFFF1F4F2), Color(0xFF12211D), Color(0xFF66716D), Color(0xFFE6EAE8),
+    Color(0xFF12211D), Color.White, Color(0xFF1D5C45), Color(0xFF1F56A8), Color(0xFFE8743B), Inter,
+    radius = 26, border = Color.Transparent, sheet = Color(0xFFFDFDFD), selected = Color(0xFFDFF5D0),
+)
+
 fun paletteFor(style: Style, night: Boolean): Palette = when (style) {
     Style.ACTIVITY -> ActivityBlack
     Style.JOURNAL -> if (night) JournalNight else JournalDay
     Style.CARDS -> if (night) CardsNight else CardsDay
+    Style.POCKETS -> PocketsDay
 }
 
 val LocalPalette = staticCompositionLocalOf { JournalDay }
@@ -104,7 +114,7 @@ fun DaybookTheme(p: Palette, content: @Composable () -> Unit) {
         primary = p.accent, onPrimary = p.onAccent, background = p.bg, onBackground = p.text,
         surface = p.sheet, onSurface = p.text, onSurfaceVariant = p.sub, outline = p.line,
         surfaceContainerLow = p.sheet, surfaceContainerHigh = p.sheet, surfaceContainerHighest = p.line,
-        secondaryContainer = p.line, onSecondaryContainer = p.text,
+        secondaryContainer = p.selected, onSecondaryContainer = p.text,
     )
     val base = Typography()
     val type = base.copy(

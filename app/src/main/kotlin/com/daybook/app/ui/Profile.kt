@@ -30,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -52,7 +53,8 @@ fun Avatar(m: MainViewModel, size: Dp, onClick: () -> Unit) {
         }.getOrNull()
     }
     Box(
-        Modifier.size(size).clip(CircleShape).background(p.card).border(2.dp, p.accent, CircleShape).clickable(onClick = onClick),
+        Modifier.size(size).clip(CircleShape).background(if (p.style == Style.POCKETS) p.selected else p.card)
+            .border(2.dp, if (p.style == Style.POCKETS) Color.Transparent else p.accent, CircleShape).clickable(onClick = onClick),
         Alignment.Center,
     ) {
         if (image != null) Image(image, "Profile photo", Modifier.size(size), contentScale = ContentScale.Crop)
@@ -75,7 +77,7 @@ fun Greeting(m: MainViewModel) {
         Avatar(m, 60.dp) { m.sheet = Sheet.Me }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            T(at("EEEE, d MMMM", System.currentTimeMillis() / 1000).uppercase(), 11, 700, p.accent)
+            T(at("EEEE, d MMMM", System.currentTimeMillis() / 1000).uppercase(), 11, 700, if (p.style == Style.POCKETS) p.sub else p.accent)
             T(if (first.isEmpty()) "Hello there" else "Hello, $first", 28, 700, family = p.heading, lines = 1)
             T(greeting(), 13, color = p.sub)
         }

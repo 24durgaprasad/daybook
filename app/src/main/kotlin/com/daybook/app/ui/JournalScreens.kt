@@ -127,8 +127,13 @@ fun JournalToday(m: MainViewModel) {
         Style.ACTIVITY -> ActivityHero(s, open)
         Style.CARDS -> CardsHero(s, open)
         Style.JOURNAL -> JournalSummary(s, open)
+        Style.POCKETS -> PocketHero(s, open)
     }
-    s.timeline.filter { it.kind != "task" && it.kind != "note" }.forEach { e ->
+    val happened = s.timeline.filter { it.kind != "task" && it.kind != "note" }
+    if (p.style == Style.POCKETS) {
+        if (happened.isNotEmpty()) Section("Today so far")
+        happened.forEach { e -> PocketRow(e, "${label(if (e.kind == "expense") e.category else e.kind)} · ${time(e.at)}", e == happened.last()) { m.sheet = Sheet.Edit(e) } }
+    } else happened.forEach { e ->
         val body = if (e.kind == "expense" || e.kind == "income" || e.kind == "walk") detail(e) else e.due?.let { "${day(it)}, ${time(it)}" } ?: ""
         Entryish(if (e.source == "typed") e.kind else "${e.kind} · ${e.source}", time(e.at), e.title, body, { m.sheet = Sheet.Edit(e) })
     }
@@ -159,14 +164,14 @@ fun JournalToday(m: MainViewModel) {
     Setup(m)
 }
 
-private enum class Span(val label: String, val field: Int, val title: String) {
+internal enum class Span(val label: String, val field: Int, val title: String) {
     DAY("Day", Calendar.DAY_OF_MONTH, "EEE, d MMM yyyy"),
     MONTH("Month", Calendar.MONTH, "MMMM yyyy"),
     YEAR("Year", Calendar.YEAR, "yyyy"),
 }
 
 /** The start of the day, month or year that holds `epoch`, moved on by `steps` of them. */
-private fun spanStart(span: Span, epoch: Long, steps: Int = 0): Long = Calendar.getInstance().apply {
+internal fun spanStart(span: Span, epoch: Long, steps: Int = 0): Long = Calendar.getInstance().apply {
     timeInMillis = epoch * 1000
     set(Calendar.HOUR_OF_DAY, 0)
     set(Calendar.MINUTE, 0)
@@ -177,13 +182,13 @@ private fun spanStart(span: Span, epoch: Long, steps: Int = 0): Long = Calendar.
     add(span.field, steps)
 }.timeInMillis / 1000
 
-private fun label(name: String) = name.replaceFirstChar { it.uppercase() }
+internal fun label(name: String) = name.replaceFirstChar { it.uppercase() }
 
-private fun moneyLine(e: Entry, showDay: Boolean) = (if (e.kind == "income") "Received" else label(e.category)) +
+internal fun moneyLine(e: Entry, showDay: Boolean) = (if (e.kind == "income") "Received" else label(e.category)) +
     " · " + (if (showDay) "${day(e.at)}, " else "") + time(e.at)
 
 /** One bar for each part of the day, day of the month or month of the year. */
-private fun chartBars(span: Span, from: Long, entries: List<Entry>): List<Pair<String, Long>> {
+internal fun chartBars(span: Span, from: Long, entries: List<Entry>): List<Pair<String, Long>> {
     val spent = entries.filter { it.kind == "expense" }
     val c = Calendar.getInstance().apply { timeInMillis = from * 1000 }
     fun part(epoch: Long, field: Int) = Calendar.getInstance().apply { timeInMillis = epoch * 1000 }.get(field)
@@ -228,6 +233,7 @@ fun SpendingDetail(m: MainViewModel, category: String, from: Long, to: Long, per
 @Composable
 fun JournalMoney(m: MainViewModel) {
     val p = LocalPalette.current
+    if (p.style == Style.POCKETS) return PocketMoney(m)
     val s = m.data
     val context = LocalContext.current
     var span by rememberSaveable { mutableStateOf(Span.MONTH) }
@@ -309,6 +315,13 @@ fun JournalMoney(m: MainViewModel) {
         }
     }
     if (book.entries.isEmpty()) Empty(if (current) "Write “spent 120 on tea” and it lands here." else "Nothing recorded then.")
+    RecurringList(m)
+}
+
+/** Subscriptions and EMIs, soonest first. */
+@Composable
+internal fun RecurringList(m: MainViewModel) {
+    val p = LocalPalette.current
     Section("Recurring · ${rupees(m.life.monthlyCommitments)} a month")
     if (m.life.subscriptions.isNotEmpty()) {
         Panel {
@@ -377,18 +390,22 @@ fun JournalPlan(m: MainViewModel) {
         }.timeInMillis / 1000
     }
 
-    Header(at("yyyy", from), at("MMMM", from), Icons.Plus, "Add event") { m.sheet = Sheet.NewEvent(newEventTime()) }
-    Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    fun add() { m.sheet = Sheet.NewEvent(newEventTime()) }
+
+    fun jump() = pickDate(context, from) { chosen ->
+        val c = Calendar.getInstance().apply { timeInMillis = chosen * 1000 }
+        val here = Calendar.getInstance()
+        offset = (c.get(Calendar.YEAR) - here.get(Calendar.YEAR)) * 12 + c.get(Calendar.MONTH) - here.get(Calendar.MONTH)
+        picked = c.get(Calendar.DAY_OF_MONTH)
+    }
+
+    val pockets = p.style == Style.POCKETS
+    if (pockets) PlanHeader(at("MMMM", from), at("yyyy", from), { jump() }, { add() })
+    else Header(at("yyyy", from), at("MMMM", from), Icons.Plus, "Add event") { add() }
+    if (!pockets) Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         OutlinedButton(onClick = { show(offset - 1) }) { T("‹", 18, 700) }
         Spacer(Modifier.weight(1f))
-        TextButton(onClick = {
-            pickDate(context, from) { chosen ->
-                val c = Calendar.getInstance().apply { timeInMillis = chosen * 1000 }
-                val here = Calendar.getInstance()
-                offset = (c.get(Calendar.YEAR) - here.get(Calendar.YEAR)) * 12 + c.get(Calendar.MONTH) - here.get(Calendar.MONTH)
-                picked = c.get(Calendar.DAY_OF_MONTH)
-            }
-        }) { T("Jump to date", 13, 700) }
+        TextButton(onClick = { jump() }) { T("Jump to date", 13, 700) }
         if (offset != 0) TextButton(onClick = { show(0) }) { T("Today", 13, 700) }
         Spacer(Modifier.weight(1f))
         OutlinedButton(onClick = { show(offset + 1) }) { T("›", 18, 700) }
@@ -405,26 +422,36 @@ fun JournalPlan(m: MainViewModel) {
 
     val length = first.getActualMaximum(Calendar.DAY_OF_MONTH)
     val blanks = (first.get(Calendar.DAY_OF_WEEK) + 5) % 7
-    Row { "MTWTFSS".forEach { T("$it", 11, 700, p.sub, modifier = Modifier.weight(1f), align = TextAlign.Center) } }
-    (List(blanks) { 0 } + (1..length).toList()).chunked(7).forEach { week ->
-        Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-            for (i in 0 until 7) {
-                val d = week.getOrElse(i) { 0 }
-                Box(Modifier.weight(1f).height(40.dp).clickable(enabled = d > 0) { picked = if (picked == d) null else d }, Alignment.Center) {
-                    if (d > 0) {
-                        val fill = if (d == picked) p.accent else if (d == today) p.line else Color.Transparent
-                        Box(Modifier.size(34.dp).clip(CircleShape).background(fill), Alignment.Center) {
-                            T("$d", 15, color = if (d == picked) p.onAccent else p.text, family = p.heading)
+    val addLabel = picked?.let { "Add event on $it ${at("MMMM", from)}" } ?: "Add event"
+    if (pockets) {
+        PlanCalendar(
+            at("MMMM", from), at("yyyy", from), items.count { offset != 0 || at("d", it.first).toInt() >= today }, offset == 0,
+            blanks, length, today, picked, marked, { picked = if (picked == it) null else it },
+            { show(offset - 1) }, { show(offset + 1) }, { show(0) },
+        )
+        PillButton(addLabel, Icons.Plus, Modifier.padding(top = 12.dp)) { add() }
+    } else {
+        Row { "MTWTFSS".forEach { T("$it", 11, 700, p.sub, modifier = Modifier.weight(1f), align = TextAlign.Center) } }
+        (List(blanks) { 0 } + (1..length).toList()).chunked(7).forEach { week ->
+            Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                for (i in 0 until 7) {
+                    val d = week.getOrElse(i) { 0 }
+                    Box(Modifier.weight(1f).height(40.dp).clickable(enabled = d > 0) { picked = if (picked == d) null else d }, Alignment.Center) {
+                        if (d > 0) {
+                            val fill = if (d == picked) p.accent else if (d == today) p.line else Color.Transparent
+                            Box(Modifier.size(34.dp).clip(CircleShape).background(fill), Alignment.Center) {
+                                T("$d", 15, color = if (d == picked) p.onAccent else p.text, family = p.heading)
+                            }
+                            if (d in marked) Box(Modifier.align(Alignment.BottomCenter).size(5.dp).clip(CircleShape).background(p.second))
                         }
-                        if (d in marked) Box(Modifier.align(Alignment.BottomCenter).size(5.dp).clip(CircleShape).background(p.second))
                     }
                 }
             }
         }
-    }
 
-    OutlinedButton(onClick = { m.sheet = Sheet.NewEvent(newEventTime()) }, modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
-        T(picked?.let { "Add event on $it ${at("MMMM", from)}" } ?: "Add event", 13, 700)
+        OutlinedButton(onClick = { add() }, modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
+            T(addLabel, 13, 700)
+        }
     }
     Section(if (picked != null) "On the $picked" else if (offset == 0) "Ahead" else "This month")
     val shown = items.filter {
@@ -432,7 +459,11 @@ fun JournalPlan(m: MainViewModel) {
         if (picked != null) d == picked else offset != 0 || d >= today
     }
     if (shown.isEmpty()) Empty("Nothing here yet.")
-    shown.forEach { (due, title, entry) ->
+    shown.forEachIndexed { i, (due, title, entry) ->
+        val label = (if (entry == null && (due to title) in allDay) "All day" else time(due)) + if (entry == null) " · phone calendar" else ""
+        if (pockets) return@forEachIndexed PlanLine(title, label, i == shown.lastIndex, entry?.let { e -> { m.sheet = Sheet.Edit(e) } }) {
+            DateBlock(due, entry == null)
+        }
         HorizontalDivider(color = p.line)
         Row(Modifier.fillMaxWidth().clickable(enabled = entry != null) { m.sheet = Sheet.Edit(entry!!) }.padding(vertical = 12.dp)) {
             Column(Modifier.width(48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -442,15 +473,19 @@ fun JournalPlan(m: MainViewModel) {
             Spacer(Modifier.width(14.dp))
             Column {
                 T(title, 16, 600, family = p.heading)
-                val label = if (entry == null && (due to title) in allDay) "All day" else time(due)
-                T(label + if (entry == null) " · phone calendar" else "", 12, color = p.sub)
+                T(label, 12, color = p.sub)
             }
         }
     }
     Section("Work log")
     if (s.work.isEmpty()) Empty("What you finish shows up here, day by day.")
     s.work.groupBy { day(it.at) }.forEach { (date, list) ->
-        Panel(Modifier.padding(bottom = 10.dp)) {
+        if (pockets) {
+            T(date, 13, 600, p.sub, modifier = Modifier.padding(top = 8.dp))
+            list.forEachIndexed { i, e ->
+                PlanLine(e.title, time(e.at), i == list.lastIndex, { m.sheet = Sheet.Edit(e) }) { ArtChip(Art.BRIEFCASE) }
+            }
+        } else Panel(Modifier.padding(bottom = 10.dp)) {
             T(date.uppercase(), 11, 700, p.sub)
             list.forEach { e -> T(e.title, 16, 500, family = p.heading, modifier = Modifier.fillMaxWidth().clickable { m.sheet = Sheet.Edit(e) }.padding(vertical = 6.dp)) }
         }

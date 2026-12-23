@@ -102,7 +102,8 @@ fun Header(over: String, title: String, icon: ImageVector, label: String, action
 @Composable
 fun Section(title: String) {
     val p = LocalPalette.current
-    T(title, 19, 600, family = p.heading, modifier = Modifier.padding(start = 4.dp, top = 20.dp, bottom = 10.dp))
+    if (p.style == Style.POCKETS) T(title, 21, 700, modifier = Modifier.padding(top = 26.dp, bottom = 8.dp))
+    else T(title, 19, 600, family = p.heading, modifier = Modifier.padding(start = 4.dp, top = 20.dp, bottom = 10.dp))
 }
 
 @Composable
@@ -147,6 +148,7 @@ fun detail(e: Entry): String = when (e.kind) {
 @Composable
 fun EntryRow(e: Entry, subtitle: String, onClick: () -> Unit) {
     val p = LocalPalette.current
+    if (p.style == Style.POCKETS) return PocketRow(e, subtitle, onClick = onClick)
     val c = tint(e.kind)
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(c.copy(alpha = .15f)), Alignment.Center) {

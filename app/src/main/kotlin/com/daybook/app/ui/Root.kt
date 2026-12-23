@@ -84,7 +84,7 @@ fun Root(m: MainViewModel, unlock: () -> Unit) {
                     }
                 }
             }
-            Box(Modifier.align(Alignment.BottomCenter)) { JournalDock(m) }
+            Box(Modifier.align(Alignment.BottomCenter)) { if (p.style == Style.POCKETS) PocketDock(m, tabs) else JournalDock(m) }
         }
         if (m.signedIn) Sheets(m)
         Conflict(m)

@@ -4,7 +4,8 @@ import pathlib, sys, xml.etree.ElementTree as ET
 
 NAMES = """house wallet calendar target mic plus search settings check footprints utensils bike receipt
 shopping-bag heart-pulse circle-ellipsis briefcase bell piggy-bank rocket flame trash-2 x arrow-up square
-download upload phone file-text sun moon user paperclip eye eye-off""".split()
+download upload phone file-text sun moon user paperclip eye eye-off
+arrow-right arrow-up-right arrow-down-left chevron-left chevron-right chevron-down pencil""".split()
 
 def path(el):
     t, a = el.tag.split('}')[-1], el.attrib

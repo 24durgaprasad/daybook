@@ -109,7 +109,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var theme by mutableStateOf(core.setting("theme") ?: "system")
         private set
 
-    var style by mutableStateOf(core.setting("style") ?: "journal")
+    var style by mutableStateOf(core.setting("style") ?: "pockets")
         private set
 
     fun chooseStyle(value: String) {
@@ -385,7 +385,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             .onSuccess {
                 Cloud.setSynced(getApplication(), true)
                 theme = core.setting("theme") ?: "system"
-                style = core.setting("style") ?: "journal"
+                style = core.setting("style") ?: "pockets"
                 refresh()
                 Alarms.sync(getApplication())
             }
@@ -422,7 +422,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     Drive.folder(app).deleteRecursively()
                     java.io.File(app.cacheDir, "open").deleteRecursively()
                     theme = "system"
-                    style = "journal"
+                    style = "pockets"
                     sheet = null
                     signedIn = false
                     changed()
