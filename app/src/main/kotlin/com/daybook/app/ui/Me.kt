@@ -54,13 +54,14 @@ fun HabitRow(m: MainViewModel, h: Habit, onOpen: (() -> Unit)? = null) {
     ) {
         Box(
             Modifier.size(34.dp).clip(CircleShape).background(if (h.doneToday) p.second else Color.Transparent)
-                .border(2.dp, p.second, CircleShape).clickable { m.toggleHabit(h.id) },
+                .border(2.dp, p.second, CircleShape).clickable { m.tick(h) },
             Alignment.Center,
         ) { if (h.doneToday) Icon(Icons.Check, "Done today", Modifier.size(18.dp), p.card) else T(" ") }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             T(h.name, 15, 600)
             T("${h.streak} day streak · best ${h.best}", 12, color = p.sub)
+            TodayPost(m, h.id)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             h.week.forEach { Box(Modifier.size(7.dp).clip(CircleShape).background(if (it) p.second else p.line)) }
@@ -78,7 +79,7 @@ private fun PocketHabit(m: MainViewModel, h: Habit, onOpen: (() -> Unit)?) {
     ) {
         Box(
             Modifier.size(44.dp).semantics { contentDescription = if (h.doneToday) "${h.name}, done today" else "Mark ${h.name} as done" }
-                .press { m.toggleHabit(h.id) }.padding(3.dp).clip(CircleShape).background(p.selected),
+                .press { m.tick(h) }.padding(3.dp).clip(CircleShape).background(p.selected),
             Alignment.Center,
         ) {
             Box(
@@ -89,6 +90,7 @@ private fun PocketHabit(m: MainViewModel, h: Habit, onOpen: (() -> Unit)?) {
         Column(Modifier.weight(1f).padding(horizontal = 11.dp)) {
             T(h.name, 16, 600, lines = 2)
             T("${h.streak} day streak · best ${h.best}", 12, color = p.sub)
+            TodayPost(m, h.id)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             h.week.forEach { Box(Modifier.size(8.dp).clip(CircleShape).background(if (it) Leaf else p.line)) }
@@ -165,6 +167,16 @@ fun JournalMe(m: MainViewModel) {
         StreakHero(m.life.habits)
     } else Header(at("yyyy", now), "Me", Icons.Settings, "Settings") { m.sheet = Sheet.Settings }
 
+    if (pockets) Spacer(Modifier.height(12.dp))
+    Panel(onClick = { m.notes = true }, pad = 14.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.StickyNote, null, Modifier.size(22.dp), p.text)
+            T("Notes", 16, 600, modifier = Modifier.weight(1f).padding(start = 14.dp))
+            T(m.noteCount, 13, color = p.sub)
+            Icon(Icons.ChevronRight, null, Modifier.padding(start = 6.dp).size(18.dp), p.sub)
+        }
+    }
+
     Section("Streaks")
     if (m.life.habits.isEmpty()) Empty("Track anything you want to do every day.")
     else if (pockets) m.life.habits.forEachIndexed { i, h ->
@@ -172,13 +184,14 @@ fun JournalMe(m: MainViewModel) {
         HabitRow(m, h) { m.sheet = Sheet.HabitEdit(h) }
     } else Panel { m.life.habits.forEach { h -> HabitRow(m, h) { m.sheet = Sheet.HabitEdit(h) } } }
     Add("New habit") { m.sheet = Sheet.HabitEdit(null) }
+    RecentCheckIns(m)
 
     Section("My cards")
     CardWallet(m)
 
-    // Card photos open from their card and receipts from their expense, so only loose files are listed.
-    val photos = m.life.cards.flatMap { listOfNotNull(it.front, it.back) }.toSet()
-    val documents = m.life.documents.filter { it.id !in photos && it.entryId == null }
+    // Files that belong to a card, an expense, a check-in or a note open from there, so only loose ones are listed.
+    val attached = m.attached
+    val documents = m.life.documents.filter { it.id !in attached }
     if (documents.isNotEmpty()) {
         Section("Other files")
         if (pockets) documents.forEachIndexed { i, d ->

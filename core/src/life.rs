@@ -4,11 +4,13 @@ use chrono::{Datelike, Months, NaiveDate};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
-use crate::{entries, parser, Category, Clock, Daybook, Entry, Result};
+use crate::{entries, memo, parser, Category, Clock, Daybook, Entry, Result};
 
 pub(crate) const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS habit(id INTEGER PRIMARY KEY, name TEXT NOT NULL, remind_minute INTEGER);
 CREATE TABLE IF NOT EXISTS habit_day(habit_id INTEGER NOT NULL, day INTEGER NOT NULL, PRIMARY KEY(habit_id, day));
+CREATE TABLE IF NOT EXISTS habit_post(habit_id INTEGER NOT NULL, day INTEGER NOT NULL, photo INTEGER, caption TEXT NOT NULL,
+  status TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(habit_id, day));
 CREATE TABLE IF NOT EXISTS subscription(id INTEGER PRIMARY KEY, name TEXT NOT NULL, amount INTEGER NOT NULL,
   cycle TEXT NOT NULL, next_due INTEGER NOT NULL, anchor INTEGER NOT NULL, remind_days INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS document(id INTEGER PRIMARY KEY, name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL,
@@ -55,6 +57,21 @@ pub struct Habit {
     pub best: u32,
     /// Oldest first, ending today.
     pub week: Vec<bool>,
+    /// Ticking it offers a photo, caption and status.
+    pub photo: bool,
+}
+
+/// What was shared on one day of a habit. Every part is optional.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+pub struct HabitPost {
+    pub habit_id: i64,
+    /// Local days since 1970; 0 when saving means today.
+    pub day: i64,
+    /// The document holding the photo.
+    pub photo: Option<i64>,
+    pub caption: String,
+    pub status: String,
+    pub at: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
@@ -161,6 +178,10 @@ pub struct Life {
     pub documents: Vec<Document>,
     pub cards: Vec<Card>,
     pub insight: Insight,
+    /// Newest first.
+    pub posts: Vec<HabitPost>,
+    pub memos: Vec<memo::Memo>,
+    pub memo_labels: Vec<String>,
 }
 
 fn streaks(days: &[i64], today: i64) -> (u32, u32) {
@@ -176,19 +197,37 @@ fn streaks(days: &[i64], today: i64) -> (u32, u32) {
 }
 
 pub(crate) fn habits(db: &Connection, today: i64) -> Result<Vec<Habit>> {
-    let mut s = db.prepare("SELECT id,name,remind_minute FROM habit ORDER BY id")?;
+    let mut s = db.prepare("SELECT id,name,remind_minute,photo FROM habit ORDER BY id")?;
     let rows = s
-        .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<i64>>(2)?)))?
+        .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<i64>>(2)?, r.get::<_, bool>(3)?)))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let mut out = Vec::new();
-    for (id, name, remind_minute) in rows {
+    for (id, name, remind_minute, photo) in rows {
         let mut d = db.prepare("SELECT day FROM habit_day WHERE habit_id=?1 ORDER BY day")?;
         let days = d.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<Vec<i64>>>()?;
         let (streak, best) = streaks(&days, today);
         let week = (today - 6..=today).map(|x| days.contains(&x)).collect();
-        out.push(Habit { id, name, remind_minute, done_today: days.contains(&today), streak, best, week });
+        out.push(Habit { id, name, remind_minute, done_today: days.contains(&today), streak, best, week, photo });
     }
     Ok(out)
+}
+
+pub(crate) fn posts(db: &Connection) -> Result<Vec<HabitPost>> {
+    let mut s = db.prepare("SELECT habit_id,day,photo,caption,status,at FROM habit_post ORDER BY day DESC,at DESC")?;
+    let out = s
+        .query_map([], |r| {
+            Ok(HabitPost { habit_id: r.get(0)?, day: r.get(1)?, photo: r.get(2)?, caption: r.get(3)?, status: r.get(4)?, at: r.get(5)? })
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(out)
+}
+
+pub(crate) fn put_post(db: &Connection, p: &HabitPost) -> Result<()> {
+    db.execute(
+        "INSERT OR REPLACE INTO habit_post(habit_id,day,photo,caption,status,at) VALUES(?1,?2,?3,?4,?5,?6)",
+        params![p.habit_id, p.day, p.photo, p.caption.trim(), p.status.trim(), p.at],
+    )?;
+    Ok(())
 }
 
 pub(crate) fn subscriptions(db: &Connection, clock: Clock) -> Result<Vec<Subscription>> {
@@ -306,6 +345,9 @@ impl Daybook {
             documents: documents(&db)?,
             cards: cards(&db)?,
             insight: insight(&db, clock)?,
+            posts: posts(&db)?,
+            memos: memo::memos(&db)?,
+            memo_labels: memo::labels(&db)?,
         })
     }
 
@@ -461,13 +503,46 @@ impl Daybook {
         entries(&db, "WHERE kind='expense' AND (id=?1 OR parent_id=?1) ORDER BY at,id", [if parent > 0 { parent } else { id }])
     }
 
-    pub fn add_habit(&self, name: String, remind_minute: Option<i64>) -> Result<()> {
+    pub fn add_habit(&self, name: String, remind_minute: Option<i64>, photo: bool) -> Result<()> {
         if !name.trim().is_empty() {
             self.db
                 .lock()
                 .unwrap()
-                .execute("INSERT INTO habit(name,remind_minute) VALUES(?1,?2)", params![name.trim(), remind_minute])?;
+                .execute("INSERT INTO habit(name,remind_minute,photo) VALUES(?1,?2,?3)", params![name.trim(), remind_minute, photo])?;
         }
+        Ok(())
+    }
+
+    /// Turns the daily photo on or off. Days already shared are kept.
+    pub fn set_habit_photo(&self, id: i64, photo: bool) -> Result<()> {
+        self.db.lock().unwrap().execute("UPDATE habit SET photo=?2 WHERE id=?1", params![id, photo])?;
+        Ok(())
+    }
+
+    /// Shares a day. For today this also ticks the habit; an older day only has its words or photo changed.
+    pub fn save_post(&self, post: HabitPost, clock: Clock) -> Result<()> {
+        let mut db = self.db.lock().unwrap();
+        let tx = db.transaction()?;
+        let today = clock.day(clock.now);
+        let mut p = post;
+        if p.day == 0 {
+            p.day = today;
+        }
+        let old: Option<i64> = tx
+            .query_row("SELECT at FROM habit_post WHERE habit_id=?1 AND day=?2", [p.habit_id, p.day], |r| r.get(0))
+            .optional()?;
+        p.at = old.unwrap_or(clock.now);
+        put_post(&tx, &p)?;
+        if p.day == today {
+            tx.execute("INSERT OR IGNORE INTO habit_day(habit_id,day) VALUES(?1,?2)", [p.habit_id, p.day])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Removes what was shared. The day stays ticked.
+    pub fn delete_post(&self, habit_id: i64, day: i64) -> Result<()> {
+        self.db.lock().unwrap().execute("DELETE FROM habit_post WHERE habit_id=?1 AND day=?2", [habit_id, day])?;
         Ok(())
     }
 
@@ -484,6 +559,7 @@ impl Daybook {
     pub fn delete_habit(&self, id: i64) -> Result<()> {
         let db = self.db.lock().unwrap();
         db.execute("DELETE FROM habit_day WHERE habit_id=?1", [id])?;
+        db.execute("DELETE FROM habit_post WHERE habit_id=?1", [id])?;
         db.execute("DELETE FROM habit WHERE id=?1", [id])?;
         Ok(())
     }
@@ -654,7 +730,7 @@ mod tests {
     #[test]
     fn a_streak_survives_today_and_breaks_after_a_missed_day() {
         let b = book();
-        b.add_habit("Read".into(), None).unwrap();
+        b.add_habit("Read".into(), None, false).unwrap();
         let id = b.life(CLOCK).unwrap().habits[0].id;
         for day in 0..3 {
             b.toggle_habit(id, later(day)).unwrap();
@@ -663,6 +739,45 @@ mod tests {
         assert_eq!((h(2).streak, h(2).done_today), (3, true));
         assert_eq!((h(3).streak, h(3).done_today), (3, false));
         assert_eq!((h(4).streak, h(4).best), (0, 3));
+    }
+
+    #[test]
+    fn sharing_a_day_ticks_it_and_survives_a_backup() {
+        let b = book();
+        b.add_habit("Run".into(), None, true).unwrap();
+        let post = |day, caption: &str| HabitPost { habit_id: 1, day, photo: Some(4), caption: caption.into(), status: "Done".into(), at: 0 };
+        b.save_post(post(0, "5 km"), CLOCK).unwrap();
+        let life = b.life(CLOCK).unwrap();
+        assert_eq!((life.habits[0].streak, life.posts[0].caption.as_str(), life.posts[0].at), (1, "5 km", CLOCK.now));
+        // Editing yesterday's words later neither ticks today nor changes when it was shared.
+        b.save_post(post(life.posts[0].day, "6 km"), later(1)).unwrap();
+        let next = b.life(later(1)).unwrap();
+        assert_eq!((next.habits[0].done_today, next.posts.len(), next.posts[0].caption.as_str(), next.posts[0].at), (false, 1, "6 km", CLOCK.now));
+        let copy = book();
+        copy.import_json(b.export_json().unwrap()).unwrap();
+        let life = copy.life(CLOCK).unwrap();
+        assert_eq!((life.habits[0].photo, life.posts[0].photo), (true, Some(4)));
+        copy.delete_post(1, life.posts[0].day).unwrap();
+        assert!(copy.life(CLOCK).unwrap().habits[0].done_today);
+        b.delete_habit(1).unwrap();
+        assert!(b.life(CLOCK).unwrap().posts.is_empty());
+    }
+
+    #[test]
+    fn a_phone_with_the_older_database_keeps_its_habits() {
+        let path = std::env::temp_dir().join(format!("daybook-old-{}.db", std::process::id()));
+        let old = Connection::open(&path).unwrap();
+        old.execute_batch(
+            "CREATE TABLE habit(id INTEGER PRIMARY KEY, name TEXT NOT NULL, remind_minute INTEGER);
+             INSERT INTO habit(name) VALUES('Read');",
+        )
+        .unwrap();
+        drop(old);
+        for _ in 0..2 {
+            let life = Daybook::open(path.to_str().unwrap().into()).unwrap().life(CLOCK).unwrap();
+            assert_eq!((life.habits[0].name.as_str(), life.habits[0].photo, life.memos.len()), ("Read", false, 0));
+        }
+        std::fs::remove_file(path).ok();
     }
 
     #[test]
@@ -692,7 +807,7 @@ mod tests {
     #[test]
     fn everything_new_survives_backup() {
         let a = book();
-        a.add_habit("Read".into(), Some(1260)).unwrap();
+        a.add_habit("Read".into(), Some(1260), true).unwrap();
         a.toggle_habit(1, CLOCK).unwrap();
         a.save_subscription(0, "Gym".into(), 100000, "monthly".into(), CLOCK.now, 3, CLOCK).unwrap();
         a.add_document("bill.pdf".into(), "application/pdf".into(), 10, "/x".into(), None, CLOCK).unwrap();

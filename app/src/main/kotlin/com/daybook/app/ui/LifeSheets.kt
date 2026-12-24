@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.daybook.app.MainViewModel
+import com.daybook.app.Sheet
 import com.daybook.app.clock
 import uniffi.daybook_core.Document
 import uniffi.daybook_core.Habit
@@ -186,10 +187,20 @@ fun HabitForm(m: MainViewModel, h: Habit?) {
     val context = LocalContext.current
     var name by remember { mutableStateOf("") }
     var minute by remember { mutableStateOf<Long?>(null) }
+    var photo by remember { mutableStateOf(false) }
     if (h != null) {
-        Title(h.name)
-        T("Current streak ${h.streak} days. Best ${h.best} days.", 14, modifier = Modifier.padding(bottom = 8.dp))
-        Actions("Close", true, { m.sheet = null }, { m.core.deleteHabit(h.id); m.sheet = null; m.changed() })
+        // The sheet holds the habit as it was when opened.
+        val now = m.life.habits.firstOrNull { it.id == h.id } ?: return
+        val today = java.time.LocalDate.now().toEpochDay()
+        val shared = m.life.posts.any { it.habitId == now.id && it.day == today }
+        Title(now.name)
+        T("${now.streak} day streak · best ${now.best}", 14, modifier = Modifier.padding(bottom = 8.dp))
+        PhotoSwitch(now.photo) { m.core.setHabitPhoto(now.id, it); m.changed() }
+        if (now.photo || shared) OutlinedButton(onClick = { m.sheet = Sheet.CheckIn(now.id) }, modifier = Modifier.fillMaxWidth()) {
+            T(if (shared) "Edit today's check-in" else "Check in today", 13, 700)
+        }
+        CheckInHistory(m, now.id)
+        Actions("Close", true, { m.sheet = null }, { m.deleteHabit(now.id) })
         return
     }
     Title("New habit")
@@ -197,8 +208,9 @@ fun HabitForm(m: MainViewModel, h: Habit?) {
     OutlinedButton(onClick = {
         TimePickerDialog(context, { _, hour, min -> minute = hour * 60L + min }, 20, 0, false).show()
     }) { T(minute?.let { "Remind at %02d:%02d".format(it / 60, it % 60) } ?: "No reminder · tap to set") }
+    PhotoSwitch(photo) { photo = it }
     Actions("Save", name.isNotBlank(), {
-        m.core.addHabit(name, minute)
+        m.core.addHabit(name, minute, photo)
         m.sheet = null
         m.changed()
     }, null)

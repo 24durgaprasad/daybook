@@ -2,6 +2,7 @@
 
 package com.daybook.app.ui
 
+import androidx.compose.material3.HorizontalDivider
 import com.daybook.app.platform.Payments
 import android.Manifest
 import android.app.DatePickerDialog
@@ -37,7 +38,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -90,6 +90,7 @@ fun Sheets(m: MainViewModel) {
                 Sheet.CardEdit -> CardForm(m)
                 is Sheet.Recurring -> SubscriptionForm(m, sheet.item)
                 is Sheet.HabitEdit -> HabitForm(m, sheet.habit)
+                is Sheet.CheckIn -> CheckInForm(m, sheet.habitId, sheet.day)
                 is Sheet.DocumentView -> DocumentSheet(m, sheet.doc)
                 Sheet.Widgets -> WidgetGallery(m)
                 is Sheet.CardView -> CardPreview(m, sheet.id)
@@ -182,6 +183,12 @@ private fun Capture(m: MainViewModel) {
         )
         Button(onClick = { m.capture(text); m.sheet = null }, enabled = text.isNotBlank()) { T("Save", 14, 700, p.onAccent) }
     }
+    HorizontalDivider(Modifier.padding(top = 18.dp, bottom = 6.dp), color = p.line)
+    // Anything already typed goes into the note.
+    fun note(checklist: Boolean) { m.sheet = null; m.notes = true; m.newMemo(checklist, body = if (checklist) "" else text) }
+    SheetRow(Icons.Pencil, "Write a note") { note(false) }
+    SheetRow(Icons.SquareCheck, "Make a checklist") { note(true) }
+    SheetRow(Icons.StickyNote, "All notes", m.noteCount) { m.sheet = null; m.notes = true }
 }
 
 @Composable
@@ -205,7 +212,7 @@ private fun Edit(m: MainViewModel, e: Entry) {
         if (returned || m.core.payments(e.id).size <= 1) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 T("Money returned or received", 14, 600, modifier = Modifier.weight(1f))
-                Switch(returned, { returned = it })
+                OnOff(returned, { returned = it })
             }
         }
     }
@@ -261,7 +268,7 @@ private fun Edit(m: MainViewModel, e: Entry) {
     if (e.kind == "event" || e.kind == "task") {
         Row(verticalAlignment = Alignment.CenterVertically) {
             T("Done", modifier = Modifier.weight(1f))
-            Switch(done, { done = it })
+            OnOff(done, { done = it })
         }
     }
     Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -519,6 +526,6 @@ private fun Toggle(title: String, sub: String, checked: Boolean, onChange: (Bool
             T(title, 15, 600)
             T(sub, 12, color = LocalPalette.current.sub)
         }
-        Switch(checked, onChange)
+        OnOff(checked, onChange)
     }
 }

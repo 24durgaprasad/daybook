@@ -14,8 +14,8 @@ android {
         applicationId = "com.daybook.app"
         minSdk = 31
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.1.1"
+        versionCode = 4
+        versionName = "1.2.0"
         ndk { abiFilters += abis }
         buildConfigField("String", "API", "\"${findProperty("daybookApi") ?: "https://daybook-server.vercel.app"}\"")
     }

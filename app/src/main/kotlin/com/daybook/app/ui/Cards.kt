@@ -16,6 +16,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -31,6 +32,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -44,7 +46,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.daybook.app.MainViewModel
 import com.daybook.app.Sheet
+import com.daybook.app.platform.Drive
 import com.daybook.app.platform.Keys
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import uniffi.daybook_core.Card
 
 private val faces = listOf(
@@ -117,18 +122,18 @@ fun CardWallet(m: MainViewModel) {
     }
 }
 
-/** The card's photos first, then its details. */
+/** The card's files first, then its details. */
 @Composable
 fun CardPreview(m: MainViewModel, id: Long) {
     val context = LocalContext.current
     val card = m.life.cards.firstOrNull { it.id == id } ?: return
     val number = remember(card.number) { Keys.unseal(card.number).orEmpty() }
-    val photos = listOfNotNull(card.front, card.back).mapNotNull { photo -> m.life.documents.firstOrNull { it.id == photo } }
+    val files = listOfNotNull(card.front, card.back).mapNotNull { file -> m.life.documents.firstOrNull { it.id == file } }
     Title(card.name)
-    photos.forEach { Preview(m, it) }
-    if (photos.isEmpty()) {
+    files.forEach { Preview(m, it, open = true) }
+    if (files.isEmpty()) {
         CardFace(card, Modifier) {}
-        Empty("No photo yet. Tap Edit to add the front and back.")
+        Empty("Nothing added yet. Tap Edit to add a photo or file of the front and back.")
     }
     if (number.isNotEmpty()) Leader("Number", number)
     if (card.holder.isNotBlank()) Leader("Name on card", card.holder)
@@ -138,8 +143,29 @@ fun CardPreview(m: MainViewModel, id: Long) {
             copy(context, number)
             Toast.makeText(context, "Number copied", Toast.LENGTH_SHORT).show()
         }) { T("Copy number", 12, 700) }
-        if (photos.isNotEmpty()) OutlinedButton(onClick = { m.shareCard(card) }) { T("Share", 12, 700) }
+        if (files.isNotEmpty()) OutlinedButton(onClick = { m.shareCard(card) }) { T("Share", 12, 700) }
         OutlinedButton(onClick = { m.sheet = Sheet.SavedCard(card) }) { T("Edit", 12, 700) }
+    }
+}
+
+/** One side of the card: what is there now, and a photo or any file to put there. */
+@Composable
+private fun SidePick(side: String, picked: Uri?, saved: String?, onPick: (Uri) -> Unit) {
+    val p = LocalPalette.current
+    val context = LocalContext.current
+    val photo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let(onPick) }
+    val file = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(onPick) }
+    val name by produceState<String?>(null, picked) {
+        value = picked?.let { withContext(Dispatchers.IO) { runCatching { Drive.displayName(context, it) }.getOrNull() } ?: "File chosen" }
+    }
+    val tight = PaddingValues(horizontal = 14.dp)
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            T(side, 13, 700)
+            T(if (picked != null) name.orEmpty() else saved ?: "Optional", 12, color = p.sub, lines = 2)
+        }
+        OutlinedButton(onClick = { photo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, contentPadding = tight) { T("Photo", 12, 700) }
+        OutlinedButton(onClick = { file.launch(arrayOf("*/*")) }, contentPadding = tight) { T("File", 12, 700) }
     }
 }
 
@@ -156,9 +182,7 @@ fun CardForm(m: MainViewModel, card: Card?) {
     var front by remember(card?.id) { mutableStateOf<Uri?>(null) }
     var back by remember(card?.id) { mutableStateOf<Uri?>(null) }
     var sure by remember(card?.id) { mutableStateOf(false) }
-    val pickFront = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let { uri -> front = uri } }
-    val pickBack = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let { uri -> back = uri } }
-    val images = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+    fun saved(id: Long?) = m.life.documents.firstOrNull { it.id == id }?.name
 
     Title(if (card == null) "Add a card" else "Edit card")
     Field(name, "Name, e.g. Aadhaar card") { name = it }
@@ -177,15 +201,9 @@ fun CardForm(m: MainViewModel, card: Card?) {
             )
         }
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = { pickFront.launch(images) }, modifier = Modifier.weight(1f)) {
-            T(if (front != null) "Front chosen" else if (card?.front != null) "Change front" else "+ Front photo", 12, 700)
-        }
-        OutlinedButton(onClick = { pickBack.launch(images) }, modifier = Modifier.weight(1f)) {
-            T(if (back != null) "Back chosen" else if (card?.back != null) "Change back" else "+ Back photo", 12, 700)
-        }
-    }
-    T("The number is encrypted and only this phone can read it. Photos are saved on this phone.", 12, color = p.sub)
+    SidePick("Front", front, saved(card?.front)) { front = it }
+    SidePick("Back", back, saved(card?.back)) { back = it }
+    T("The number is encrypted and only this phone can read it. Photos and files, up to 25 MB each, are saved on this phone.", 12, color = p.sub, modifier = Modifier.padding(top = 6.dp))
     Button(enabled = name.isNotBlank() && !m.busy, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = {
         // A number sealed on another phone is kept unless a new one is typed.
         val sealed = when {
@@ -196,6 +214,6 @@ fun CardForm(m: MainViewModel, card: Card?) {
         m.saveCard(Card(card?.id ?: 0, name, kind, holder, sealed, expiry, color.toLong(), card?.front, card?.back), front, back)
     }) { T("Save card", 14, 700, p.onAccent) }
     if (card != null) TextButton(onClick = { if (sure) m.deleteCard(card) else sure = true }) {
-        T(if (sure) "Tap again to delete the card and its photos" else "Delete card", 13, color = p.accent)
+        T(if (sure) "Tap again to delete the card and its files" else "Delete card", 13, color = p.accent)
     }
 }

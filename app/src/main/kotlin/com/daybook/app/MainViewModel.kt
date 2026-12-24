@@ -13,6 +13,8 @@ import com.daybook.app.platform.Drive
 import com.google.android.gms.auth.api.identity.Identity
 import uniffi.daybook_core.Document
 import uniffi.daybook_core.Habit
+import uniffi.daybook_core.HabitPost
+import uniffi.daybook_core.Memo
 import uniffi.daybook_core.Life
 import uniffi.daybook_core.Subscription
 import android.widget.Toast
@@ -51,6 +53,8 @@ sealed interface Sheet {
     data object CardEdit : Sheet
     data class Recurring(val item: Subscription?) : Sheet
     data class HabitEdit(val habit: Habit?) : Sheet
+    /** Sharing a day of a habit: today when `day` is 0. */
+    data class CheckIn(val habitId: Long, val day: Long = 0) : Sheet
     data class DocumentView(val doc: Document) : Sheet
     data object Widgets : Sheet
     data class CardView(val id: Long) : Sheet
@@ -96,6 +100,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var locked by mutableStateOf(false)
     var leftAt = -60_000L
     var sheet by mutableStateOf<Sheet?>(null)
+    /** Whether the notes are showing in place of the tabs. */
+    var notes by mutableStateOf(false)
+    /** The note open in the full-screen editor. An id of 0 is a new one. */
+    var memo by mutableStateOf<Memo?>(null)
     var signedIn by mutableStateOf(Cloud.token(app) != null)
         private set
     var busy by mutableStateOf(false)
@@ -135,6 +143,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Called whenever the app comes to the front. */
     fun resume() {
         Payments.reconnect(getApplication())
+        dropDocuments(core.purgeMemos(clock()))
         signedIn = Cloud.token(getApplication()) != null
         refresh()
         if (signedIn && !Cloud.synced(getApplication())) viewModelScope.launch { reconcile() }
@@ -165,6 +174,96 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         changed()
     }
 
+    /** A tap on a habit's tick. Habits that ask for a photo open the check-in first. */
+    fun tick(h: Habit) {
+        if (h.photo && !h.doneToday) sheet = Sheet.CheckIn(h.id) else toggleHabit(h.id)
+    }
+
+    /** Files that belong to a card, an expense, a check-in or a note, so they are not listed as loose. */
+    val attached: Set<Long> get() = attachedIn(life)
+
+    private fun attachedIn(l: Life): Set<Long> = buildSet {
+        l.cards.forEach { addAll(listOfNotNull(it.front, it.back)) }
+        l.posts.forEach { p -> p.photo?.let { add(it) } }
+        l.memos.forEach { addAll(it.images) }
+        l.documents.forEach { if (it.entryId != null) add(it.id) }
+    }
+
+    /** Deletes files from the phone and Drive, except any that something still uses. */
+    fun dropDocuments(ids: Collection<Long>) {
+        if (ids.isEmpty()) return
+        val now = core.life(clock())
+        val used = attachedIn(now)
+        val gone = now.documents.filter { it.id in ids && it.id !in used }
+        gone.forEach { Drive.forgetLocal(getApplication(), it); core.deleteDocument(it.id) }
+        removeFromDrive(gone.mapNotNull { it.driveId })
+    }
+
+    /** Shares a day. A newly picked photo is copied in and replaces `post.photo`; the old one is deleted. */
+    fun savePost(post: HabitPost, newPhoto: Uri?) {
+        viewModelScope.launch {
+            busy = true
+            val day = if (post.day == 0L) java.time.LocalDate.now().toEpochDay() else post.day
+            val old = life.posts.firstOrNull { it.habitId == post.habitId && it.day == day }?.photo
+            io {
+                val photo = newPhoto?.let { Drive.keep(getApplication(), it, null, "Check-in") } ?: post.photo
+                core.savePost(post.copy(photo = photo), clock())
+            }.onSuccess {
+                dropDocuments(listOfNotNull(old))
+                sheet = null
+                changed()
+                if (newPhoto != null) uploadQuietly()
+            }.onFailure { toast(it.message ?: "Could not save the check-in") }
+            busy = false
+        }
+    }
+
+    fun deletePost(post: HabitPost) {
+        core.deletePost(post.habitId, post.day)
+        dropDocuments(listOfNotNull(post.photo))
+        changed()
+    }
+
+    fun deleteHabit(id: Long) {
+        val photos = life.posts.filter { it.habitId == id }.mapNotNull { it.photo }
+        core.deleteHabit(id)
+        dropDocuments(photos)
+        sheet = null
+        changed()
+    }
+
+    fun newMemo(checklist: Boolean = false, label: String? = null, images: List<Long> = emptyList(), body: String = "") {
+        memo = Memo(
+            id = 0, title = "", body = body, checklist = checklist, items = emptyList(), color = 0, pinned = false, archived = false,
+            trashedAt = null, labels = listOfNotNull(label), images = images, remindAt = null, created = 0, edited = 0,
+        )
+    }
+
+    /** Stores the note without refreshing the app, for saving while typing. Returns its id, or 0 if it was empty. */
+    fun keepMemo(memo: Memo): Long = core.saveMemo(memo, clock())
+
+    /** Stores notes and refreshes everything that shows them, including reminders. */
+    fun saveMemos(memos: List<Memo>) {
+        memos.forEach { core.saveMemo(it, clock()) }
+        changed()
+    }
+
+    /** Removes notes and their pictures for good. */
+    fun deleteMemos(memos: List<Memo>) {
+        memos.forEach { core.deleteMemo(it.id) }
+        dropDocuments(memos.flatMap { it.images })
+        changed()
+    }
+
+    /** Copies a picture in for a note and hands back its document id. */
+    fun addPicture(uri: Uri, onAdded: (Long) -> Unit) {
+        viewModelScope.launch {
+            io { Drive.keep(getApplication(), uri, null, "Note picture") }
+                .onSuccess { onAdded(it); refresh(); uploadQuietly() }
+                .onFailure { toast(it.message ?: "Could not add that picture") }
+        }
+    }
+
     /** A Drive token only if Drive is already connected. Never shows Google's screen. */
     private suspend fun quietToken(): String? =
         runCatching { Drive.authorize(getApplication()) }.getOrNull()?.takeUnless { it.hasResolution() }?.accessToken
@@ -186,7 +285,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val saved = io {
                 val values = android.content.ContentValues().apply {
                     put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, d.name)
-                    put(android.provider.MediaStore.MediaColumns.MIME_TYPE, d.mime)
+                    put(android.provider.MediaStore.MediaColumns.MIME_TYPE, Drive.mime(d))
                     put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
                 }
                 val uri = app.contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
@@ -260,16 +359,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Stores the card, copying in any newly picked photos, which then go to Drive. */
+    /** Stores the card, copying in any newly picked files, which then go to Drive. */
     fun saveCard(card: Card, front: Uri?, back: Uri?) {
         val app = getApplication<Application>()
         viewModelScope.launch {
             busy = true
             io {
-                var saved = card
-                front?.let { saved = saved.copy(front = Drive.keep(app, it, null, "${card.name} front")) }
-                back?.let { saved = saved.copy(back = Drive.keep(app, it, null, "${card.name} back")) }
-                core.saveCard(saved)
+                val added = mutableListOf<Long>()
+                fun keep(uri: Uri, side: String) = Drive.keep(app, uri, null, "${card.name} $side").also { added += it }
+                try {
+                    var saved = card
+                    front?.let { saved = saved.copy(front = keep(it, "front")) }
+                    back?.let { saved = saved.copy(back = keep(it, "back")) }
+                    core.saveCard(saved)
+                } catch (e: Exception) {
+                    // One side failed, so the other is not left behind as a loose file.
+                    core.life(clock()).documents.filter { it.id in added }.forEach { Drive.forgetLocal(app, it); core.deleteDocument(it.id) }
+                    throw e
+                }
             }.onSuccess {
                 sheet = null
                 changed()
@@ -305,29 +412,33 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Sends a card's photos to another app. */
+    /** Sends a card's files to another app. */
     fun shareCard(card: Card) {
         val app = getApplication<Application>()
-        val photos = listOfNotNull(card.front, card.back).mapNotNull { id -> life.documents.firstOrNull { it.id == id } }
-        if (photos.isEmpty()) return toast("This card has no photos yet")
+        val docs = listOfNotNull(card.front, card.back).mapNotNull { id -> life.documents.firstOrNull { it.id == id } }
+        if (docs.isEmpty()) return toast("This card has no files yet")
+        val types = docs.map { Drive.mime(it) }.distinct()
+        val type = types.singleOrNull() ?: if (types.all { it.startsWith("image/") }) "image/*" else "*/*"
         fun send(files: List<java.io.File>) {
             val uris = ArrayList(files.map { FileProvider.getUriForFile(app, "${app.packageName}.files", it) })
-            val share = Intent(Intent.ACTION_SEND_MULTIPLE).setType("image/*")
-                .putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+            // Many apps take a single file only through the plain send.
+            val share = (if (uris.size == 1) Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris.first())
+            else Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris))
+                .setType(type).putExtra(Intent.EXTRA_MIME_TYPES, types.toTypedArray())
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             share.clipData = ClipData.newRawUri("", uris.first()).apply { uris.drop(1).forEach { addItem(ClipData.Item(it)) } }
             app.startActivity(Intent.createChooser(share, "Share ${card.name}").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
-        val local = photos.mapNotNull { Drive.local(app, it) }
-        if (local.size == photos.size) send(local)
-        else withDrive { token -> send(io { photos.map { Drive.fetch(app, token, it) } }.getOrThrow()) }
+        val local = docs.mapNotNull { Drive.local(app, it) }
+        if (local.size == docs.size) send(local)
+        else withDrive { token -> send(io { docs.map { Drive.fetch(app, token, it) } }.getOrThrow()) }
     }
 
     fun openDocument(d: Document) {
         val app = getApplication<Application>()
         fun view(file: java.io.File) {
             val uri = FileProvider.getUriForFile(app, "${app.packageName}.files", file)
-            val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, d.mime)
+            val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, Drive.mime(d))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
             runCatching { app.startActivity(intent) }.onFailure { toast("No app on this phone opens that file") }
         }
@@ -424,6 +535,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     theme = "system"
                     style = "pockets"
                     sheet = null
+                    memo = null
+                    notes = false
                     signedIn = false
                     changed()
                 }

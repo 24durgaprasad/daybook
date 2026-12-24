@@ -33,6 +33,13 @@ class MainActivity : ComponentActivity() {
     private fun openFromWidget(intent: Intent) {
         val where = intent.getStringExtra(Widgets.OPEN) ?: return
         if (!model.signedIn) return
+        if (where == "memo") {
+            val id = intent.getLongExtra("id", 0)
+            model.life.memos.firstOrNull { it.id == id }?.let { model.sheet = null; model.notes = true; model.memo = it }
+            return
+        }
+        model.notes = false
+        model.memo = null
         model.sheet = when (where) {
             "capture" -> Sheet.Capture
             "speak" -> Sheet.Capture.also { model.speakNow = true }

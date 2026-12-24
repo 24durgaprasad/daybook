@@ -71,7 +71,9 @@ fun Root(m: MainViewModel, unlock: () -> Unit) {
         val p = LocalPalette.current
         if (!m.signedIn) SignIn(m)
         else Box(Modifier.fillMaxSize().background(p.wash ?: SolidColor(p.bg))) {
-            key(m.tab, dark) {
+            // Notes take the whole screen and scroll on their own, so a long list stays quick.
+            if (m.notes) NotesScreen(m)
+            else key(m.tab, dark) {
                 Column(
                     Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState())
                         .padding(start = 18.dp, end = 18.dp, bottom = 190.dp)
@@ -84,7 +86,8 @@ fun Root(m: MainViewModel, unlock: () -> Unit) {
                     }
                 }
             }
-            Box(Modifier.align(Alignment.BottomCenter)) { if (p.style == Style.POCKETS) PocketDock(m, tabs) else JournalDock(m) }
+            if (!m.notes) Box(Modifier.align(Alignment.BottomCenter)) { if (p.style == Style.POCKETS) PocketDock(m, tabs) else JournalDock(m) }
+            m.memo?.let { NoteEditor(m, it) }
         }
         if (m.signedIn) Sheets(m)
         Conflict(m)

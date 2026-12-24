@@ -21,6 +21,7 @@ object Alarms {
     private const val TICK = "tick"
     private const val SUB = "sub"
     private const val HABIT = "habit"
+    private const val MEMO = "memo"
 
     fun channels(c: Context) {
         val manager = c.getSystemService(NotificationManager::class.java)
@@ -68,6 +69,7 @@ object Alarms {
             listOf(morning - s.remindDays * 86_400_000, morning).firstOrNull { it > now * 1000 }?.let { plan(SUB, s.id, it) }
         }
         life.habits.forEach { h -> h.remindMinute?.let { plan(HABIT, h.id, next((it / 60).toInt(), (it % 60).toInt())) } }
+        life.memos.filter { it.trashedAt == null }.forEach { n -> n.remindAt?.takeIf { it > now }?.let { plan(MEMO, n.id, it * 1000) } }
         prefs.edit().putStringSet("set", set).apply()
 
         for ((name, hour) in listOf("morning" to 7, "night" to 21)) {
@@ -84,9 +86,11 @@ object Alarms {
         }
     }
 
-    private fun show(c: Context, channel: String, id: Int, title: String, text: String) {
+    private fun show(c: Context, channel: String, id: Int, title: String, text: String, memo: Long? = null) {
         val open = PendingIntent.getActivity(
-            c, 0, c.packageManager.getLaunchIntentForPackage(c.packageName), PendingIntent.FLAG_IMMUTABLE,
+            c, if (memo == null) 0 else id,
+            c.packageManager.getLaunchIntentForPackage(c.packageName)!!.apply { if (memo != null) putExtra(Widgets.OPEN, "memo").putExtra("id", memo) },
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         c.getSystemService(NotificationManager::class.java).notify(
             id,
@@ -112,6 +116,10 @@ object Alarms {
             }
             HABIT -> c.core.life(clock()).habits.firstOrNull { it.id == id && !it.doneToday }?.let {
                 show(c, REMIND, 200_000 + id.toInt(), it.name, "Keep your ${it.streak} day streak going")
+            }
+            MEMO -> c.core.life(clock()).memos.firstOrNull { it.id == id && it.trashedAt == null }?.let { n ->
+                val text = if (n.checklist) n.items.filter { !it.done && it.text.isNotBlank() }.joinToString("\n") { "• ${it.text}" } else n.body
+                show(c, REMIND, 300_000 + id.toInt(), n.title.ifBlank { "Note" }, text.ifBlank { "Reminder" }, id)
             }
             "morning" -> {
                 val next = s.upcoming.take(3).joinToString { it.title }.ifEmpty { "Nothing planned." }

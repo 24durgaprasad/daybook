@@ -3,6 +3,7 @@ package com.daybook.app.platform
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.webkit.MimeTypeMap
 import com.daybook.app.clock
 import com.daybook.app.core
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
@@ -37,18 +38,35 @@ object Drive {
 
     fun folder(c: Context) = File(c.filesDir, "documents").apply { mkdirs() }
 
-    /** Copies a picked file into the app so it survives until it can be uploaded. */
-    /** Returns the new document's id. A label replaces the file's own name. */
-    fun keep(c: Context, uri: Uri, entryId: Long?, label: String? = null): Long {
-        var name = "document"
+    /** What a picked file is called where it came from. */
+    fun displayName(c: Context, uri: Uri): String? =
         c.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-            if (it.moveToFirst()) name = it.getString(0) ?: name
+            if (it.moveToFirst()) it.getString(0) else null
         }
-        name = name.replace(Regex("[/\\\\\\x00-\\x1f]"), "_").takeLast(120)
-        if (label != null) {
-            val ext = name.substringAfterLast('.', "").let { if (it.isEmpty()) "" else ".$it" }
-            name = label.replace(Regex("[/\\\\\\x00-\\x1f]"), "_").take(100) + ext
-        }
+
+    /** The ending of a file name, or empty when what follows the last dot is not one. */
+    private fun ending(name: String) = name.substringAfterLast('.', "").takeIf { it.matches(Regex("[A-Za-z0-9]{1,8}")) } ?: ""
+
+    /** The given type, or one worked out from the name when the given one says nothing. */
+    private fun mime(name: String, given: String?): String {
+        val type = given?.substringBefore(';')?.trim()?.lowercase().orEmpty()
+        if ('/' in type && '*' !in type && !type.endsWith("/octet-stream")) return type
+        return MimeTypeMap.getSingleton().getMimeTypeFromExtension(ending(name).lowercase()) ?: "application/octet-stream"
+    }
+
+    fun mime(d: Document) = mime(d.name, d.mime)
+
+    /**
+     * Copies a picked file into the app so it survives until it can be uploaded.
+     * Returns the new document's id. A label replaces the file's own name.
+     */
+    fun keep(c: Context, uri: Uri, entryId: Long?, label: String? = null): Long {
+        var name = (displayName(c, uri) ?: "document").replace(Regex("[/\\\\\\x00-\\x1f]"), "_").takeLast(120)
+        val mime = mime(name, c.contentResolver.getType(uri))
+        val own = ending(name)
+        val ext = own.ifEmpty { if (mime.endsWith("/octet-stream")) "" else MimeTypeMap.getSingleton().getExtensionFromMimeType(mime).orEmpty() }
+        if (label != null) name = label.replace(Regex("[/\\\\\\x00-\\x1f]"), "_").take(100)
+        if (ext.isNotEmpty() && (label != null || own.isEmpty())) name += ".$ext"
         val file = File(folder(c), "${System.currentTimeMillis()}-$name")
         c.contentResolver.openInputStream(uri)!!.use { input ->
             file.outputStream().use { output ->
@@ -66,7 +84,6 @@ object Drive {
                 }
             }
         }
-        val mime = c.contentResolver.getType(uri) ?: "application/octet-stream"
         return c.core.addDocument(name, mime, file.length(), file.path, entryId, clock())
     }
 

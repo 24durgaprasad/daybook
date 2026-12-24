@@ -2,6 +2,7 @@
 
 mod ai;
 mod life;
+mod memo;
 mod parser;
 
 use std::sync::Mutex;
@@ -141,6 +142,15 @@ struct Backup {
     documents: Vec<life::Document>,
     #[serde(default)]
     cards: Vec<life::Card>,
+    /// Habits that ask for a photo.
+    #[serde(default)]
+    photo_habits: Vec<i64>,
+    #[serde(default)]
+    posts: Vec<life::HabitPost>,
+    #[serde(default)]
+    memos: Vec<memo::Memo>,
+    #[serde(default)]
+    memo_labels: Vec<String>,
 }
 
 const SCHEMA: &str = "
@@ -259,6 +269,12 @@ impl Daybook {
         let db = Connection::open(path)?;
         db.execute_batch(SCHEMA)?;
         db.execute_batch(life::SCHEMA)?;
+        db.execute_batch(memo::SCHEMA)?;
+        let has_photo: i64 =
+            db.query_row("SELECT COUNT(*) FROM pragma_table_info('habit') WHERE name='photo'", [], |r| r.get(0))?;
+        if has_photo == 0 {
+            db.execute_batch("ALTER TABLE habit ADD COLUMN photo INTEGER NOT NULL DEFAULT 0")?;
+        }
         let has_parent: i64 =
             db.query_row("SELECT COUNT(*) FROM pragma_table_info('entry') WHERE name='parent_id'", [], |r| r.get(0))?;
         if has_parent == 0 {
@@ -431,6 +447,7 @@ impl Daybook {
         let n: i64 = self.db.lock().unwrap().query_row(
             "SELECT (SELECT COUNT(*) FROM note)+(SELECT COUNT(*) FROM entry)+(SELECT COUNT(*) FROM walk)
              +(SELECT COUNT(*) FROM habit)+(SELECT COUNT(*) FROM subscription)+(SELECT COUNT(*) FROM document)+(SELECT COUNT(*) FROM card)
+             +(SELECT COUNT(*) FROM memo)+(SELECT COUNT(*) FROM memo_label)
              +(SELECT COUNT(*) FROM setting WHERE key LIKE 'profile_%' AND value!='')",
             [],
             |r| r.get(0),
@@ -594,6 +611,10 @@ impl Daybook {
             subscriptions: life::subscriptions(&db, Clock { now: 0, offset: 0 })?,
             documents: life::documents(&db)?,
             cards: life::cards(&db)?,
+            photo_habits: db.prepare("SELECT id FROM habit WHERE photo")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?,
+            posts: life::posts(&db)?,
+            memos: memo::memos(&db)?,
+            memo_labels: memo::labels(&db)?,
         };
         Ok(serde_json::to_string_pretty(&backup)?)
     }
@@ -603,7 +624,7 @@ impl Daybook {
         let b: Backup = serde_json::from_str(&json)?;
         let mut db = self.db.lock().unwrap();
         let tx = db.transaction()?;
-        tx.execute_batch("DELETE FROM note; DELETE FROM entry; DELETE FROM walk; DELETE FROM setting; DELETE FROM habit; DELETE FROM habit_day; DELETE FROM subscription; DELETE FROM document; DELETE FROM card;")?;
+        tx.execute_batch("DELETE FROM note; DELETE FROM entry; DELETE FROM walk; DELETE FROM setting; DELETE FROM habit; DELETE FROM habit_day; DELETE FROM subscription; DELETE FROM document; DELETE FROM card; DELETE FROM habit_post; DELETE FROM memo; DELETE FROM memo_label;")?;
         for n in b.notes {
             tx.execute(
                 "INSERT INTO note(id,text,audio,at,source,status) VALUES(?1,?2,?3,?4,?5,?6)",
@@ -645,6 +666,18 @@ impl Daybook {
                 "INSERT INTO card(id,name,kind,holder,number,expiry,color,front,back) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
                 params![c.id, c.name, c.kind, c.holder, c.number, c.expiry, c.color, c.front, c.back],
             )?;
+        }
+        for id in b.photo_habits {
+            tx.execute("UPDATE habit SET photo=1 WHERE id=?1", [id])?;
+        }
+        for p in &b.posts {
+            life::put_post(&tx, p)?;
+        }
+        for m in &b.memos {
+            memo::put(&tx, m)?;
+        }
+        for name in b.memo_labels {
+            tx.execute("INSERT OR IGNORE INTO memo_label(name) VALUES(?1)", [name])?;
         }
         tx.commit()?;
         Ok(())

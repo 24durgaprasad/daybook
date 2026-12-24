@@ -3,6 +3,8 @@
 One Android app for walking, work, money, schedule and goals. Type or speak; it files the note.
 Kotlin + Jetpack Compose for the app, Rust for the logic (connected with UniFFI). Data lives on the phone and is backed up to your account.
 
+It also has notes with checklists, colours, labels and reminders, optional photo check-ins for daily habits, and a wallet for cards kept as photos, PDFs or any other file.
+
 Four looks to choose from. New phones start with Pockets.
 
 ## Build and install

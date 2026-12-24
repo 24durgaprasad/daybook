@@ -29,6 +29,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -104,6 +106,12 @@ fun Section(title: String) {
     val p = LocalPalette.current
     if (p.style == Style.POCKETS) T(title, 21, 700, modifier = Modifier.padding(top = 26.dp, bottom = 8.dp))
     else T(title, 19, 600, family = p.heading, modifier = Modifier.padding(start = 4.dp, top = 20.dp, bottom = 10.dp))
+}
+
+/** A switch whose knob can also be seen while it is off. */
+@Composable
+fun OnOff(on: Boolean, onChange: ((Boolean) -> Unit)?) = LocalPalette.current.let { p ->
+    Switch(on, onChange, colors = SwitchDefaults.colors(uncheckedThumbColor = p.sub, uncheckedBorderColor = p.sub))
 }
 
 @Composable
